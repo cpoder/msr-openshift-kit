@@ -3,3 +3,5 @@ secrets.env
 .env
 # your own profiles (keep them in a private repository)
 profiles/
+__pycache__/
+*.pyc
