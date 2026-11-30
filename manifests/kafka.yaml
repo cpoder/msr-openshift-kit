@@ -1,0 +1,116 @@
+# Single-node Kafka (KRaft) reachable in the namespace at kafka:19092, plus Kafka UI behind a login form.
+apiVersion: v1
+kind: Service
+metadata: {name: kafka, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  selector: {app: kafka}
+  ports: [{name: internal, port: 19092}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: kafka-data, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: __STORAGE_CLASS__
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kafka, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: kafka}}
+  template:
+    metadata: {labels: {app: kafka}}
+    spec:
+      securityContext: {fsGroup: 1000}       # apache/kafka runs as uid 1000
+      containers:
+      - name: kafka
+        image: docker.io/apache/kafka:3.9.1
+        env:
+        - {name: KAFKA_NODE_ID, value: "1"}
+        - {name: KAFKA_PROCESS_ROLES, value: "broker,controller"}
+        - {name: KAFKA_LISTENERS, value: "INTERNAL://0.0.0.0:19092,CONTROLLER://localhost:9093"}
+        - {name: KAFKA_ADVERTISED_LISTENERS, value: "INTERNAL://kafka:19092"}
+        - {name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT"}
+        - {name: KAFKA_INTER_BROKER_LISTENER_NAME, value: INTERNAL}
+        - {name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER}
+        - {name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093"}
+        - {name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1"}
+        - {name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1"}
+        - {name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1"}
+        - {name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS, value: "0"}
+        - {name: KAFKA_NUM_PARTITIONS, value: "3"}
+        - {name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false"}
+        - {name: KAFKA_LOG_DIRS, value: /var/lib/kafka/data/logs}
+        ports: [{containerPort: 19092}]
+        readinessProbe:
+          exec: {command: ["/bin/sh", "-c", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:19092 --list >/dev/null 2>&1"]}
+          periodSeconds: 10
+          timeoutSeconds: 10
+        resources: {requests: {cpu: 250m, memory: 768Mi}, limits: {memory: 1536Mi}}
+        volumeMounts: [{name: data, mountPath: /var/lib/kafka/data}]
+      volumes:
+      - name: data
+        persistentVolumeClaim: {claimName: kafka-data}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: kafka-init, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  backoffLimit: 30
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: init
+        image: docker.io/apache/kafka:3.9.1
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -e
+          grep -v '^[[:space:]]*\(#\|$\)' /topics/kafka-topics.txt | while IFS=: read -r t p; do
+            /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --topic "$t" --partitions "${p:-3}" --replication-factor 1
+          done
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --list
+        volumeMounts: [{name: topics, mountPath: /topics}]
+      volumes: [{name: topics, configMap: {name: kafka-topics}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kafka-ui, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  selector: {app: kafka-ui}
+  ports: [{name: http, port: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kafka-ui, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: kafka-ui}}
+  template:
+    metadata: {labels: {app: kafka-ui}}
+    spec:
+      containers:
+      - name: kafka-ui
+        image: docker.io/provectuslabs/kafka-ui:v0.7.2
+        env:
+        - {name: KAFKA_CLUSTERS_0_NAME, value: kafka}
+        - {name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS, value: "kafka:19092"}
+        - {name: DYNAMIC_CONFIG_ENABLED, value: "false"}
+        - {name: AUTH_TYPE, value: LOGIN_FORM}
+        - {name: SPRING_SECURITY_USER_NAME, value: admin}
+        - name: SPRING_SECURITY_USER_PASSWORD
+          valueFrom: {secretKeyRef: {name: msr-secrets, key: TOOLS_ADMIN_PASSWORD}}
+        ports: [{containerPort: 8080}]
+        resources: {requests: {cpu: 100m, memory: 384Mi}, limits: {memory: 768Mi}}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata: {name: kafka-ui, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  to: {kind: Service, name: kafka-ui}
+  port: {targetPort: http}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}

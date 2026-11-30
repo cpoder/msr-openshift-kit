@@ -1,0 +1,2 @@
+# Put your MSR packages here, one folder per package (e.g. packages/MyPackage/manifest.v3).
+# They are copied into the image at /opt/webmethods/IntegrationServer/packages.

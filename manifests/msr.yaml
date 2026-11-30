@@ -1,0 +1,67 @@
+# Microservices Runtime: Deployment, Service, HTTPS Route.
+# __MSR_IMAGE__ and __MSR_MEMORY_LIMIT__ are substituted by deploy.sh.
+apiVersion: v1
+kind: Service
+metadata: {name: msr, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  selector: {app: msr}
+  ports: [{name: http, port: 5555}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: msr-data, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: __STORAGE_CLASS__
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: msr, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: msr}}
+  template:
+    metadata: {labels: {app: msr}}
+    spec:
+      securityContext: {fsGroup: 0}          # /data volume writable through group 0
+      initContainers:
+      - name: seed-data
+        image: __MSR_IMAGE__
+        command: ["/bin/sh", "-c", "cp -rn /data-seed/. /data/ 2>/dev/null; true"]
+        volumeMounts: [{name: data, mountPath: /data}]
+      containers:
+      - name: msr
+        image: __MSR_IMAGE__
+        envFrom:
+        - configMapRef: {name: msr-env}       # profile/msr.env + kit defaults (edit to change endpoints)
+        - secretRef: {name: msr-secrets}      # generated passwords + profile/secrets.env
+        env:
+        - {name: SAG_IS_CONFIG_PROPERTIES, value: /opt/webmethods/IntegrationServer/config-props/application.properties}
+        ports: [{containerPort: 5555}]
+        readinessProbe:
+          httpGet: {path: /health, port: 5555}
+          initialDelaySeconds: 45
+          periodSeconds: 15
+          failureThreshold: 40
+        resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {memory: __MSR_MEMORY_LIMIT__}}
+        volumeMounts:
+        - {name: data, mountPath: /data}
+        - {name: props, mountPath: /opt/webmethods/IntegrationServer/config-props}
+      volumes:
+      - name: data
+        persistentVolumeClaim: {claimName: msr-data}
+      - name: props
+        configMap: {name: msr-config}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: msr
+  labels: {app.kubernetes.io/part-of: msr-kit}
+  annotations: {haproxy.router.openshift.io/timeout: 300s}
+spec:
+  to: {kind: Service, name: msr}
+  port: {targetPort: http}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}

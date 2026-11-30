@@ -1,0 +1,174 @@
+# msr-openshift-kit
+
+Deploy an **IBM webMethods Microservices Runtime (MSR)** with your own packages on any OpenShift
+cluster in one command, with an optional Kafka broker, PostgreSQL database and monitoring stack.
+Each service gets a public HTTPS URL.
+
+The kit was built for proofs of concept on **IBM TechZone OpenShift clusters**: you reserve a
+cluster, run `msrkit deploy`, and send the URLs to your client. Nothing in the kit is specific to
+TechZone, though. It works on any OpenShift 4.x where you are cluster-admin.
+
+```
+$ ./msrkit deploy profiles/my-poc
+[10:02:11] 1/8 project my-poc and permissions
+...
+[10:09:47] 8/8 done
+  MSR admin UI and APIs : https://msr-my-poc.apps.xxxx.techzone.ibm.com/   (user Administrator)
+  Grafana               : https://grafana-my-poc.apps.xxxx.techzone.ibm.com/   (user admin)
+  Kafka UI              : https://kafka-ui-my-poc.apps.xxxx.techzone.ibm.com/   (user admin)
+```
+
+## What gets deployed
+
+```mermaid
+flowchart LR
+  user([Client / browser]) -->|HTTPS route| msr
+  user -->|HTTPS route| grafana
+  user -->|HTTPS route| kui[Kafka UI]
+  subgraph ns [OpenShift namespace]
+    msr[MSR 12.x<br/>your packages] --> kafka[(Kafka<br/>KRaft, 1 node)]
+    msr --> pg[(PostgreSQL 16)]
+    otel[OTel Collector] -->|scrape /metrics| msr
+    msr -->|OTLP traces| otel
+    otel --> prom[(Prometheus)]
+    otel --> tempo[(Tempo)]
+    grafana[Grafana] --> prom & tempo
+    kui --> kafka
+  end
+  msr -->|outbound calls| ext([Client test systems])
+```
+
+| Component | Image | In the namespace | Public route | Optional |
+|---|---|---|---|---|
+| MSR | your base image + your packages | `msr:5555` | `msr` (admin UI, APIs) | no |
+| Kafka | apache/kafka:3.9.1 | `kafka:19092` | (Kafka UI only) | `kafka` |
+| Kafka UI | provectuslabs/kafka-ui:v0.7.2 | `kafka-ui:8080` | `kafka-ui` (login) | `kafka` |
+| PostgreSQL | postgres:16-alpine | `postgres:5432` | none | `postgres` |
+| OTel Collector, Prometheus, Tempo | otel contrib 0.111, prometheus 3.1, tempo 2.6 | internal | none | `observability` |
+| Grafana | grafana:11.4.0 | `grafana:3000` | `grafana` (login) | `observability` |
+
+Everything is plain YAML in [`manifests/`](manifests) and one Bash script, [`msrkit`](msrkit).
+There is no operator and no Helm chart.
+
+## Prerequisites
+
+- An OpenShift 4.x cluster where you are **cluster-admin**. On TechZone, see
+  [docs/techzone.md](docs/techzone.md).
+- The `oc` CLI, logged in (`oc login --token=... --server=...`).
+- **podman** (recommended) or docker, to build the MSR image.
+- An **MSR base image** you are entitled to, in your local engine or pullable by it. The kit never
+  ships IBM images.
+- Bash 4+, curl, base64. Linux, macOS or WSL all work.
+
+## Quick start
+
+```bash
+git clone https://github.com/cpoder/msr-openshift-kit.git && cd msr-openshift-kit
+cp -r examples/minimal profiles/my-poc        # profiles/ is git-ignored
+# edit profiles/my-poc/profile.env: NAMESPACE and MSR_BASE_IMAGE at least
+# drop your packages in profiles/my-poc/packages/
+oc login --token=sha256~... --server=https://api.xxxx:6443
+./msrkit deploy profiles/my-poc
+./msrkit credentials --show
+```
+
+The first deploy takes 5 to 10 minutes, mostly pushing the MSR image and pulling the public
+images. Later deploys are faster. `msrkit deploy` is idempotent: run it again after you change
+packages or configuration.
+
+## A profile = one PoC
+
+The kit is generic. Everything that belongs to one project lives in a **profile folder**, which you
+keep in a private place (it usually contains client material):
+
+```
+my-poc/
+├── profile.env              # namespace, base image, components, DB name/user, options
+├── packages/<Package>/      # MSR packages baked into the image
+├── application.properties   # MSR configuration variables, using $env{...}
+├── msr.env                  # non-secret environment variables (endpoints, users, JVM...)
+├── secrets.env              # passwords (git-ignored), "@KEY" reuses a generated password
+├── kafka-topics.txt         # topics to create: name[:partitions]
+├── db/*.sql | *.sql.gz      # PostgreSQL init scripts (run once, on an empty volume)
+├── data/                    # files seeded once into MSR's persistent /data volume
+├── grafana/dashboards/*.json, grafana/datasources/*.yaml   # extra Grafana content
+└── hooks/post-deploy.sh     # runs at the end of every deploy (smoke tests, seeding...)
+```
+
+Every file except `profile.env` is optional. [docs/profile.md](docs/profile.md) is the full
+reference, and [`examples/minimal`](examples/minimal) is a commented starting point.
+
+**Configuration principle:** the image is the same everywhere. Endpoints and credentials come from
+environment variables, which `application.properties` reads at startup through `$env{NAME}`. To
+point the PoC at the client's test systems, change a variable. You don't need to rebuild.
+
+## Day-2 commands
+
+```bash
+./msrkit status                          # pods, volumes, URLs, MSR /health
+./msrkit urls
+./msrkit credentials [--show]            # MSR_ADMIN_PASSWORD, TOOLS_ADMIN_PASSWORD, DB_PASSWORD, profile secrets
+./msrkit env                             # list MSR environment variables
+./msrkit env BACKEND_URL=https://test.client.example/api   # change, then restart MSR
+./msrkit env --unset BACKEND_URL
+./msrkit secret BACKEND_PASSWORD='s3cr3t'                  # change a secret, then restart MSR
+./msrkit logs [msr|kafka|postgres|grafana|...]
+./msrkit restart [component]
+./msrkit destroy                         # deletes the namespace and all data (asks for confirmation)
+```
+
+All commands take `-n <namespace>`. The default is `$MSRKIT_NAMESPACE`, then `msr-poc`. Changes
+made with `msrkit env` and `msrkit secret` survive later deploys, except for keys that the profile
+itself sets in `msr.env`.
+
+### Giving the client access to change endpoints
+
+Create a namespace-scoped account rather than sharing the cluster admin. For example, on
+TechZone, with an htpasswd user created by the cluster admin:
+
+```bash
+oc adm policy add-role-to-user edit client-user -n my-poc
+```
+
+The client then runs `oc login` and `./msrkit env ... -n my-poc` with their own credentials and
+sees only that namespace.
+
+## Security notes
+
+- **Passwords are generated** on the first deploy: 24 random characters, stored in the
+  `msr-secrets` secret. No default password is ever used.
+- Routes are HTTPS (edge TLS with the cluster's certificate). HTTP redirects to HTTPS.
+- MSR, Grafana and Kafka UI all require a login. Anonymous Grafana access is disabled.
+  PostgreSQL, Kafka, Prometheus and Tempo have no route.
+- `ROUTE_ALLOWED_CIDRS` in `profile.env` restricts every route to the source ranges you list.
+- The namespace's default service account gets the `anyuid` SCC, because the public images run
+  with the fixed UIDs they were built for. Use a dedicated cluster or namespace for each PoC.
+- Use fictitious or anonymised data on shared demo infrastructure. TechZone requires it.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `cannot grant the 'anyuid' SCC` | You are not cluster-admin. Log in as `kubeadmin` or another admin. |
+| Image push fails with docker | The registry route uses the cluster certificate. Use podman, or add the route host to docker's `insecure-registries`. |
+| Pods stuck in `Pending` | `oc get pvc -n <ns>`: there is no default storage class. Set `STORAGE_CLASS` in `profile.env`. |
+| `ImagePullBackOff` on public images | Docker Hub rate limit (100 pulls per 6 h per IP). Retry later, or mirror the images and change `manifests/`. |
+| MSR not ready after 10 minutes | `./msrkit logs msr`. Look for package load errors or a bad `application.properties` key. |
+| Package changes not visible | Packages are in the image, so run `./msrkit deploy` again (a new image tag is built each time). |
+
+## Repository layout
+
+```
+msrkit                       CLI (deploy and day-2 operations)
+manifests/                   msr, kafka, postgres, observability (plain YAML, __PLACEHOLDERS__)
+images/Dockerfile            base image + packages + data seed
+config/msr/base.properties   kit defaults merged before the profile's properties
+config/observability/        otel collector, prometheus, tempo, grafana (generic MSR dashboard)
+examples/minimal/            commented profile to copy
+docs/                        TechZone procedure, profile reference
+```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE). IBM webMethods products are licensed separately; this
+kit only automates their deployment.

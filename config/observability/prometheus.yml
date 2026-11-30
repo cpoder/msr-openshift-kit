@@ -1,0 +1,3 @@
+global:
+  scrape_interval: 15s
+# Metrics arrive by remote write from the OpenTelemetry Collector (no direct scrape).

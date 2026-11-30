@@ -1,0 +1,4 @@
+# One topic per line: name[:partitions]   (replication factor is 1: single-node Kafka)
+orders.received
+orders.validated:6
+orders.dlt:1

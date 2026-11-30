@@ -1,0 +1,5 @@
+secrets.env
+*.local
+.env
+# your own profiles (keep them in a private repository)
+profiles/

@@ -1,0 +1,123 @@
+# Technical monitoring: OpenTelemetry Collector (scrapes MSR /metrics, receives OTLP traces),
+# Prometheus, Tempo and Grafana (HTTPS route, login required).
+apiVersion: v1
+kind: Service
+metadata: {name: otel-collector, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  selector: {app: otel-collector}
+  ports: [{name: otlp-http, port: 4318}, {name: otlp-grpc, port: 4317}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: otel-collector, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: otel-collector}}
+  template:
+    metadata: {labels: {app: otel-collector}}
+    spec:
+      containers:
+      - name: otelcol
+        image: docker.io/otel/opentelemetry-collector-contrib:0.111.0
+        args: ["--config=/etc/otelcol/config.yaml"]
+        env:
+        - {name: MSR_METRICS_USER, value: Administrator}
+        - name: MSR_METRICS_PASSWORD
+          valueFrom: {secretKeyRef: {name: msr-secrets, key: MSR_ADMIN_PASSWORD}}
+        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
+        volumeMounts: [{name: cfg, mountPath: /etc/otelcol}]
+      volumes: [{name: cfg, configMap: {name: otelcol-config}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: tempo, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  selector: {app: tempo}
+  ports: [{name: http, port: 3200}, {name: otlp-http, port: 4318}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: tempo, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: tempo}}
+  template:
+    metadata: {labels: {app: tempo}}
+    spec:
+      securityContext: {runAsUser: 0}
+      containers:
+      - name: tempo
+        image: docker.io/grafana/tempo:2.6.1
+        args: ["-config.file=/etc/tempo/tempo.yaml"]
+        resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+        volumeMounts: [{name: cfg, mountPath: /etc/tempo}, {name: data, mountPath: /var/tempo}]
+      volumes: [{name: cfg, configMap: {name: tempo-config}}, {name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  selector: {app: prometheus}
+  ports: [{port: 9090}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: prometheus}}
+  template:
+    metadata: {labels: {app: prometheus}}
+    spec:
+      containers:
+      - name: prometheus
+        image: docker.io/prom/prometheus:v3.1.0
+        args: ["--config.file=/etc/prometheus/prometheus.yml", "--web.enable-remote-write-receiver", "--storage.tsdb.retention.time=3d", "--storage.tsdb.path=/prometheus"]
+        resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+        volumeMounts: [{name: cfg, mountPath: /etc/prometheus}, {name: data, mountPath: /prometheus}]
+      volumes: [{name: cfg, configMap: {name: prometheus-config}}, {name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grafana, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  selector: {app: grafana}
+  ports: [{name: http, port: 3000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: grafana, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: grafana}}
+  template:
+    metadata: {labels: {app: grafana}}
+    spec:
+      containers:
+      - name: grafana
+        image: docker.io/grafana/grafana:11.4.0
+        envFrom:
+        - secretRef: {name: msr-secrets}      # lets profile datasources use $DB_PASSWORD etc.
+        env:
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          valueFrom: {secretKeyRef: {name: msr-secrets, key: TOOLS_ADMIN_PASSWORD}}
+        - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
+        - {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /var/lib/grafana/dashboards/msr-technical.json}
+        ports: [{containerPort: 3000}]
+        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
+        volumeMounts:
+        - {name: ds, mountPath: /etc/grafana/provisioning/datasources}
+        - {name: provider, mountPath: /etc/grafana/provisioning/dashboards}
+        - {name: dashboards, mountPath: /var/lib/grafana/dashboards}
+      volumes:
+      - {name: ds, configMap: {name: grafana-datasources}}
+      - {name: provider, configMap: {name: grafana-dashboard-provider}}
+      - {name: dashboards, configMap: {name: grafana-dashboards}}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata: {name: grafana, labels: {app.kubernetes.io/part-of: msr-kit}}
+spec:
+  to: {kind: Service, name: grafana}
+  port: {targetPort: http}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}
