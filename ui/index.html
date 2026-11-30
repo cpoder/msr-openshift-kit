@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>msrkit console</title>
+<style>
+:root {
+  --bg: #eef1f4; --surface: #ffffff; --surface-2: #f6f8fa; --ink: #121c26; --muted: #5a6876;
+  --line: #d6dde4; --accent: #0f62fe; --accent-ink: #ffffff; --accent-soft: #e5edff;
+  --ok: #198038; --ok-soft: #defbe6; --warn: #8e6a00; --warn-soft: #fcf4d6;
+  --err: #da1e28; --err-soft: #fff1f1; --idle: #8d99a6; --code: #f2f4f8;
+  --radius: 6px; --shadow: 0 1px 2px rgba(18, 28, 38, .06);
+  --sans: "IBM Plex Sans", "IBM Plex Sans Var", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1319; --surface: #161e27; --surface-2: #1b2530; --ink: #e8edf2; --muted: #93a1af;
+    --line: #2b3744; --accent: #4589ff; --accent-ink: #0d1319; --accent-soft: #172a4d;
+    --ok: #42be65; --ok-soft: #12301c; --warn: #f1c21b; --warn-soft: #3a3110;
+    --err: #ff6b6b; --err-soft: #3d1416; --idle: #6f7d8b; --code: #111820; --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { display: grid; grid-template-columns: 272px 1fr; min-height: 100vh; }
+aside { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 14px 120px; position: sticky; top: 0; height: 100vh; overflow: auto; }
+main { padding: 26px 32px 160px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 10px; margin: 0 6px 18px; }
+.brand svg { flex: none; }
+.brand b { font-size: 15px; letter-spacing: -.01em; }
+.brand span { display: block; color: var(--muted); font-size: 12px; }
+.cluster { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 18px; background: var(--surface-2); }
+.cluster .who { font-weight: 600; overflow-wrap: anywhere; }
+.cluster .srv { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.navhead { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; font-weight: 600; margin: 16px 6px 6px; }
+.navhead button { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12px; padding: 2px 4px; }
+.nav { list-style: none; margin: 0; padding: 0; }
+.nav button { width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 4px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+.nav button:hover { background: var(--surface-2); }
+.nav button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.nav .sub { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: auto; }
+.nav .empty { color: var(--muted); font-size: 13px; padding: 4px 8px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); flex: none; }
+.dot.ready { background: var(--ok); } .dot.starting { background: var(--warn); } .dot.error { background: var(--err); }
+
+h1 { font-size: 24px; line-height: 1.25; margin: 0; letter-spacing: -.015em; font-weight: 600; }
+h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
+.pagehead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.pagehead p { margin: 4px 0 0; color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
+.card h2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.card h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.hint { color: var(--muted); font-size: 13px; margin: -4px 0 12px; }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); padding: 7px 14px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { color: var(--err); border-color: var(--err); }
+.btn.small { padding: 3px 9px; font-size: 12.5px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.linkbtn { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0 4px; font-size: 13px; }
+
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; font-size: 12.5px; font-weight: 600; background: var(--surface-2); color: var(--muted); }
+.pill.ready { background: var(--ok-soft); color: var(--ok); } .pill.starting { background: var(--warn-soft); color: var(--warn); }
+.pill.error { background: var(--err-soft); color: var(--err); }
+
+/* topology */
+.topo { width: 100%; height: auto; display: block; }
+.topo .link { stroke: var(--line); stroke-width: 2; fill: none; }
+.topo .link.public { stroke-dasharray: 5 5; }
+.topo .node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.topo .node.ready rect { stroke: var(--ok); } .topo .node.starting rect { stroke: var(--warn); }
+.topo .node.error rect { stroke: var(--err); } .topo .node.absent { opacity: .35; }
+.topo .node.msr rect { stroke-width: 2.5; }
+.topo .label { font: 600 13px var(--sans); fill: var(--ink); }
+.topo .sub { font: 11.5px var(--sans); fill: var(--muted); }
+.topo .state { r: 5; fill: var(--idle); } .topo .ready .state { fill: var(--ok); }
+.topo .starting .state { fill: var(--warn); animation: pulse 1.4s ease-in-out infinite; } .topo .error .state { fill: var(--err); }
+.topo .ext rect { fill: var(--surface-2); stroke-dasharray: 4 3; }
+.topo .ns { fill: none; stroke: var(--line); stroke-dasharray: 2 4; }
+.topo .nslabel { font: 12px var(--mono); fill: var(--muted); }
+@keyframes pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .topo .starting .state { animation: none; } }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+td.actions { text-align: right; white-space: nowrap; }
+.url { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.url:last-child { border-bottom: 0; }
+.url .what { width: 92px; flex: none; font-weight: 600; }
+.url a { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; flex: 1; min-width: 0; }
+.url .user { color: var(--muted); font-size: 12px; }
+.secret { font-family: var(--mono); font-size: 12.5px; letter-spacing: .04em; }
+input[type=text], input[type=password], input:not([type]), select, textarea {
+  width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 4px; padding: 7px 9px; }
+textarea { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; resize: vertical; }
+td input { padding: 5px 7px; font-family: var(--mono); font-size: 12.5px; }
+tr.changed td { background: var(--accent-soft); } tr.removed td { text-decoration: line-through; opacity: .55; }
+label.field { display: block; margin-bottom: 14px; }
+label.field > span { display: block; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+label.field > small { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.checks { display: flex; gap: 18px; flex-wrap: wrap; }
+.checks label { display: flex; gap: 7px; align-items: flex-start; cursor: pointer; }
+.checks small { display: block; color: var(--muted); }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; font-size: 12.5px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; flex-wrap: wrap; }
+.tabs button { border: 0; background: none; padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.drop { border: 1.5px dashed var(--line); border-radius: var(--radius); padding: 16px; text-align: center; color: var(--muted); cursor: pointer; }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.notice { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 4px 4px 0; margin-bottom: 16px; }
+.notice.err { border-color: var(--err); background: var(--err-soft); }
+pre.log { background: var(--code); border: 1px solid var(--line); border-radius: 4px; padding: 12px; margin: 0; max-height: 52vh; overflow: auto; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.steps { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.steps li { height: 5px; border-radius: 3px; background: var(--line); }
+.steps li.done { background: var(--ok); } .steps li.now { background: var(--accent); animation: pulse 1.2s infinite; }
+.steps.failed li.now { background: var(--err); animation: none; }
+.welcome { max-width: 640px; }
+.welcome ol { padding-left: 20px; } .welcome li { margin-bottom: 6px; }
+
+/* job drawer */
+.drawer { position: fixed; right: 0; bottom: 0; left: 272px; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0,0,0,.08); z-index: 20; }
+.drawer header { display: flex; align-items: center; gap: 12px; padding: 10px 24px; cursor: pointer; }
+.drawer header .title { font-weight: 600; }
+.drawer header .stepl { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.drawer .body { padding: 0 24px 16px; }
+.drawer.collapsed .body { display: none; }
+.modal { position: fixed; inset: 0; background: rgba(13, 19, 25, .45); display: grid; place-items: center; z-index: 40; padding: 16px; }
+.modal .card { width: min(960px, 100%); max-height: 90vh; overflow: auto; }
+.toast { position: fixed; top: 16px; right: 16px; background: var(--ink); color: var(--bg); padding: 9px 14px; border-radius: 4px; z-index: 50; font-size: 13px; }
+.muted { color: var(--muted); }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; } aside { position: static; height: auto; padding-bottom: 18px; }
+  main { padding: 20px 16px 160px; } .grid, .row2 { grid-template-columns: 1fr; } .drawer { left: 0; }
+}
+main:focus { outline: none; }
+.topowrap { overflow-x: auto; }
+.topowrap .topo { min-width: 680px; }
+.scrollx { overflow-x: auto; }
+td.secret { overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  table.stack thead { display: none; }
+  table.stack tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  table.stack tr:last-child { border-bottom: 0; }
+  table.stack td { border: 0; padding: 2px 0; }
+  table.stack td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  table.stack td.actions { grid-row: 1; grid-column: 2; }
+  .url { flex-wrap: wrap; } .url .what { width: auto; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="10" y="10" width="10" height="10" rx="2" fill="var(--accent)"/><circle cx="4" cy="4" r="3" fill="var(--accent)" opacity=".45"/><circle cx="26" cy="4" r="3" fill="var(--accent)" opacity=".45"/><circle cx="4" cy="26" r="3" fill="var(--accent)" opacity=".45"/><circle cx="26" cy="26" r="3" fill="var(--accent)" opacity=".45"/><path d="M6 6l5 5M24 6l-5 5M6 24l5-5M24 24l-5-5" stroke="var(--accent)" stroke-width="1.5" opacity=".6"/></svg>
+      <div><b>msrkit console</b><span>webMethods MSR on OpenShift</span></div>
+    </div>
+    <div id="cluster"></div>
+    <div class="navhead">Deployed PoCs <button id="refreshNs" title="Refresh">Refresh</button></div>
+    <ul class="nav" id="nsList"></ul>
+    <div class="navhead">Profiles <button id="newProfile">New PoC</button></div>
+    <ul class="nav" id="profileList"></ul>
+  </aside>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div id="drawer"></div>
+<div id="modal"></div>
+
+<script>
+"use strict";
+// ------------------------------------------------------------------ plumbing
+const qs = new URLSearchParams(location.search);
+let TOKEN = qs.get("token");
+try { if (TOKEN) sessionStorage.setItem("msrkit-token", TOKEN); else TOKEN = sessionStorage.getItem("msrkit-token"); } catch (e) {}
+if (qs.get("token")) history.replaceState(null, "", location.pathname);
+
+const S = { session: null, namespaces: [], profiles: [], view: null, status: null, job: null, jobLines: [], drawerOpen: true, poll: null };
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, opts = {}) {
+  const init = { method: opts.method || (opts.body !== undefined ? "POST" : "GET"), headers: { "X-Msrkit-Token": TOKEN || "" } };
+  if (opts.raw) { init.body = opts.raw; init.headers["Content-Type"] = "application/zip"; }
+  else if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(path, init);
+  const j = await r.json().catch(() => ({ error: r.statusText }));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(msg) {
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; t.setAttribute("role", "status");
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
+}
+async function copy(text, what = "Copied") {
+  try { await navigator.clipboard.writeText(text); toast(what); } catch (e) { toast("Copy failed"); }
+}
+function stateClass(s) { return !s ? "absent" : s === "ready" ? "ready" : s.startsWith("error") ? "error" : s === "starting" ? "starting" : "idle"; }
+function stateText(s) { return !s ? "not deployed" : s.startsWith("error:") ? s.slice(6) : s; }
+function fail(e) { toast(e.message || String(e)); }
+
+// ------------------------------------------------------------------ sidebar
+function renderSidebar() {
+  const c = $("#cluster"), s = S.session;
+  if (!s) { c.innerHTML = `<div class="cluster muted">Checking oc session…</div>`; }
+  else if (!s.loggedIn) { c.innerHTML = `<div class="cluster"><div class="who">Not connected</div><div class="srv">Log in to an OpenShift cluster to start.</div></div>`; }
+  else {
+    c.innerHTML = `<div class="cluster"><div class="who">${esc(s.user)}</div><div class="srv">${esc(s.server.replace(/^https:\/\//, ""))}</div>
+      <div class="toolbar" style="margin-top:6px">${s.console ? `<a href="${esc(s.console)}" target="_blank" rel="noopener" style="font-size:12px">OpenShift console</a>` : ""}<span class="spacer"></span><button class="linkbtn" id="relogin">Switch cluster</button></div></div>`;
+    $("#relogin").onclick = () => go({ type: "connect" });
+  }
+  const cur = S.view || {};
+  $("#nsList").innerHTML = !s?.loggedIn ? `<li class="empty">—</li>` : S.namespaces.length ? S.namespaces.map(n =>
+    `<li><button data-ns="${esc(n)}" aria-current="${cur.type === "ns" && cur.id === n}"><span class="dot ${cur.type === "ns" && cur.id === n && S.status ? stateClass(S.status.components.msr?.state) : ""}"></span>${esc(n)}</button></li>`).join("")
+    : `<li class="empty">No PoC deployed on this cluster yet.</li>`;
+  $("#profileList").innerHTML = S.profiles.length ? S.profiles.map(p =>
+    `<li><button data-profile="${esc(p.id)}" aria-current="${cur.type === "profile" && cur.id === p.id}">${esc(p.name)}<span class="sub">${p.packages.length} pkg</span></button></li>`).join("")
+    : `<li class="empty">No profile yet.</li>`;
+  document.querySelectorAll("[data-ns]").forEach(b => b.onclick = () => go({ type: "ns", id: b.dataset.ns }));
+  document.querySelectorAll("[data-profile]").forEach(b => b.onclick = () => go({ type: "profile", id: b.dataset.profile }));
+}
+$("#refreshNs").onclick = () => loadNamespaces().then(renderSidebar).catch(fail);
+$("#newProfile").onclick = () => go({ type: "new" });
+
+async function loadSession() { S.session = await api("/api/session"); }
+async function loadNamespaces() { S.namespaces = S.session?.loggedIn ? (await api("/api/namespaces")).namespaces : []; }
+async function loadProfiles() { S.profiles = (await api("/api/profiles")).profiles; S.profilesRoot = (await api("/api/profiles")).root; }
+
+// ------------------------------------------------------------------ router
+function go(view) {
+  S.view = view; clearInterval(S.poll); S.status = null;
+  renderSidebar();
+  const main = $("#main");
+  const views = { connect: viewConnect, ns: viewNamespace, profile: viewProfile, new: viewNew, home: viewHome };
+  (views[view.type] || viewHome)(main);
+  main.focus({ preventScroll: true });
+}
+
+function viewHome(main) {
+  main.innerHTML = `<div class="welcome"><h1>Run a webMethods PoC on OpenShift</h1>
+    <p class="muted">Pick a deployed PoC on the left to see its state and change its endpoints, or prepare a new one.</p>
+    <ol><li><b>Profile:</b> your packages, endpoints and passwords. <button class="linkbtn" id="h1">Create one</button></li>
+    <li><b>Deploy:</b> builds the MSR image and starts the stack. It takes 5 to 10 minutes the first time.</li>
+    <li><b>Share:</b> copy the HTTPS links and passwords for the client.</li></ol></div>`;
+  $("#h1").onclick = () => go({ type: "new" });
+}
+
+// ------------------------------------------------------------------ connect
+function viewConnect(main) {
+  main.innerHTML = `<div class="welcome"><div class="pagehead"><div><h1>Connect to a cluster</h1>
+    <p>msrkit uses your own <code>oc</code> session, with your rights on the cluster.</p></div></div>
+    <div class="card"><ol>
+      <li>Open the OpenShift console. On TechZone, the link and the admin credentials are on your reservation page.</li>
+      <li>Click your user name (top right), then <b>Copy login command</b>, then <b>Display token</b>.</li>
+      <li>Paste the <code>oc login --token=… --server=…</code> command below.</li></ol>
+      <label class="field"><span>Login command</span><textarea id="loginCmd" rows="3" placeholder="oc login --token=sha256~… --server=https://api.…:6443" autocomplete="off" spellcheck="false"></textarea>
+      <small>The token is passed to oc only. It is not stored by the console.</small></label>
+      <div id="loginErr"></div>
+      <button class="btn primary" id="loginBtn">Connect</button></div></div>`;
+  $("#loginBtn").onclick = async () => {
+    const b = $("#loginBtn"); b.disabled = true; b.textContent = "Connecting…"; $("#loginErr").innerHTML = "";
+    try {
+      S.session = await api("/api/login", { body: { command: $("#loginCmd").value } });
+      $("#loginCmd").value = "";
+      await loadNamespaces(); toast(`Connected as ${S.session.user}`);
+      go(S.namespaces.length ? { type: "ns", id: S.namespaces[0] } : { type: "home" });
+    } catch (e) { $("#loginErr").innerHTML = `<div class="notice err">${esc(e.message)}</div>`; b.disabled = false; b.textContent = "Connect"; }
+  };
+}
+
+// ------------------------------------------------------------------ namespace dashboard
+function topology(st) {
+  const c = st?.components || {};
+  const W = 160, H = 54;
+  const pos = { msr: [250, 40], "otel-collector": [250, 150], grafana: [250, 250], kafka: [490, 20], postgres: [490, 100],
+                prometheus: [490, 190], tempo: [490, 270], "kafka-ui": [690, 20] };
+  const has = id => !!c[id];
+  const R = id => [pos[id][0] + W, pos[id][1] + H / 2], Lf = id => [pos[id][0], pos[id][1] + H / 2];
+  const curve = ([x1, y1], [x2, y2], cls = "") => { const m = (x1 + x2) / 2; return `<path class="link ${cls}" d="M${x1} ${y1} C${m} ${y1} ${m} ${y2} ${x2} ${y2}"/>`; };
+  const node = (id, label, sub) => {
+    const s = c[id]?.state, [x, y] = pos[id];
+    return `<g class="node ${stateClass(s)} ${id}" transform="translate(${x},${y})"><title>${esc(label)}: ${esc(stateText(s))}</title>
+      <rect width="${W}" height="${H}" rx="6"/><circle class="state" cx="${W - 14}" cy="14"/>
+      <text class="label" x="14" y="23">${esc(label)}</text><text class="sub" x="14" y="41">${esc(sub)}</text></g>`;
+  };
+  const ext = (x, y, label, sub) => `<g class="node ext" transform="translate(${x},${y})"><rect width="136" height="${H}" rx="6"/>
+      <text class="label" x="14" y="23">${esc(label)}</text><text class="sub" x="14" y="41">${esc(sub)}</text></g>`;
+  let links = curve([150, 67], Lf("msr"), "public") + curve([150, 92], [250, 277], "public") + curve([150, 207], [250, 82], "public");
+  if (has("kafka")) links += curve(R("msr"), Lf("kafka"));
+  if (has("postgres")) links += curve(R("msr"), Lf("postgres"));
+  if (has("kafka-ui")) links += curve(R("kafka"), Lf("kafka-ui"));
+  if (has("otel-collector")) links += `<path class="link" d="M330 94 V150"/>` + curve(R("otel-collector"), Lf("prometheus")) + curve(R("otel-collector"), Lf("tempo"));
+  if (has("grafana")) links += curve(R("grafana"), Lf("prometheus")) + curve(R("grafana"), Lf("tempo"));
+  return `<div class="topowrap"><svg class="topo" viewBox="0 0 870 340" role="img" aria-label="Stack topology and component states">
+    <rect class="ns" x="196" y="6" width="668" height="330" rx="10"/><text class="nslabel" x="690" y="326">${esc(st?.namespace || "")}</text>
+    ${links}
+    ${ext(14, 40, "Client / browser", "HTTPS routes")}${ext(14, 180, "Client systems", "called by MSR")}
+    ${node("msr", "MSR", c.msr ? `${c.msr.restarts} restart${c.msr.restarts === 1 ? "" : "s"}` : "")}
+    ${node("otel-collector", "OTel Collector", "metrics + traces")}${node("grafana", "Grafana", "dashboards")}
+    ${node("kafka", "Kafka", "kafka:19092")}${node("postgres", "PostgreSQL", "postgres:5432")}
+    ${node("prometheus", "Prometheus", "metrics")}${node("tempo", "Tempo", "traces")}${node("kafka-ui", "Kafka UI", "topics")}
+  </svg></div>`;
+}
+
+async function viewNamespace(main) {
+  const ns = S.view.id;
+  main.innerHTML = `<div class="pagehead"><div><h1>${esc(ns)}</h1><p id="nsSub">Loading…</p></div>
+      <div class="toolbar"><span id="health"></span>${S.session?.console ? `<a class="btn" target="_blank" rel="noopener" href="${esc(S.session.console)}/k8s/cluster/projects/${esc(ns)}">Open in OpenShift</a>` : ""}</div></div>
+    <div class="card wide" style="margin-bottom:16px">${topology(null)}</div>
+    <div class="grid">
+      <div class="card wide"><h2>Access <small>share with the client</small></h2><div id="urls" class="muted">…</div></div>
+      <div class="card wide"><h2>Credentials <small>send through a secure channel</small></h2><div id="creds" class="muted">…</div></div>
+      <div class="card wide"><h2>Endpoints and settings <small>MSR environment, applied with a restart</small></h2>
+        <p class="hint">These variables are read by <code>application.properties</code> through <code>$env{NAME}</code>. Change a URL here to point the PoC to the client's test systems.</p>
+        <div id="env" class="muted">…</div></div>
+      <div class="card wide"><h2>Components</h2><div id="comps" class="muted">…</div></div>
+      <div class="card wide"><h2>Delete this PoC</h2><p class="hint" style="margin:0 0 12px">Removes the namespace with all its data. The profile stays on your machine, so you can redeploy it.</p>
+        <button class="btn danger" id="destroy">Delete namespace ${esc(ns)}</button></div>
+    </div>`;
+  $("#destroy").onclick = () => confirmDestroy(ns);
+  refreshStatus(ns); loadCreds(ns); loadEnv(ns);
+  S.poll = setInterval(() => { if (S.view?.type === "ns" && S.view.id === ns) refreshStatus(ns); }, 10000);
+}
+
+async function refreshStatus(ns) {
+  let st;
+  try { st = await api(`/api/status?ns=${encodeURIComponent(ns)}`); } catch (e) { $("#nsSub").textContent = e.message; return; }
+  if (S.view?.id !== ns) return;
+  S.status = st;
+  $(".topowrap").outerHTML = topology(st);
+  const comps = Object.entries(st.components);
+  const ready = comps.filter(([, v]) => v.state === "ready").length;
+  $("#nsSub").textContent = `${ready} of ${comps.length} components ready${st.allowedCidrs ? ` · routes limited to ${st.allowedCidrs}` : " · routes open to the internet"}`;
+  const h = st.msrHealth;
+  $("#health").innerHTML = h === 200 ? `<span class="pill ready">MSR healthy</span>` : h ? `<span class="pill error">MSR /health ${h}</span>` : `<span class="pill starting">MSR not reachable yet</span>`;
+  const U = { msr: ["MSR", "Administrator"], grafana: ["Grafana", "admin"], "kafka-ui": ["Kafka UI", "admin"] };
+  $("#urls").classList.remove("muted");
+  $("#urls").innerHTML = Object.keys(U).filter(k => st.urls[k]).map(k => `<div class="url"><span class="what">${U[k][0]}</span>
+      <a href="${esc(st.urls[k])}" target="_blank" rel="noopener">${esc(st.urls[k])}</a><span class="user">${U[k][1]}</span>
+      <button class="btn small" data-copy="${esc(st.urls[k])}">Copy</button></div>`).join("") || `<span class="muted">No route yet.</span>`;
+  $("#urls").querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copy(b.dataset.copy, "Link copied"));
+  $("#comps").classList.remove("muted");
+  $("#comps").innerHTML = `<div class="scrollx"><table><thead><tr><th>Component</th><th>State</th><th>Restarts</th><th>Image</th><th></th></tr></thead><tbody>${
+    comps.map(([n, v]) => `<tr><td><b>${esc(n)}</b></td><td><span class="pill ${stateClass(v.state)}">${esc(stateText(v.state))}</span></td>
+      <td>${v.restarts}</td><td class="mono">${esc(v.image)}</td>
+      <td class="actions"><button class="btn small" data-logs="${esc(n)}">Logs</button> <button class="btn small" data-restart="${esc(n)}">Restart</button></td></tr>`).join("")}</tbody></table></div>`;
+  $("#comps").querySelectorAll("[data-logs]").forEach(b => b.onclick = () => showLogs(ns, b.dataset.logs));
+  $("#comps").querySelectorAll("[data-restart]").forEach(b => b.onclick = () => runJob(api("/api/restart", { body: { ns, component: b.dataset.restart } })));
+  renderSidebar();
+}
+
+async function loadCreds(ns, reveal) {
+  let r; try { r = await api(`/api/credentials?ns=${encodeURIComponent(ns)}${reveal ? `&reveal=${encodeURIComponent(reveal)}` : ""}`); } catch (e) { $("#creds").textContent = e.message; return; }
+  const box = $("#creds"); box.classList.remove("muted");
+  box.innerHTML = `<table class="stack"><tbody>${r.credentials.map(c => `<tr><td><b class="mono">${esc(c.key)}</b>${r.users[c.key] ? `<div class="muted" style="font-size:12px">${esc(r.users[c.key])}</div>` : ""}</td>
+     <td class="secret">${c.value !== null ? esc(c.value) : "•".repeat(Math.min(c.length, 16))}</td>
+     <td class="actions"><button class="btn small" data-show="${esc(c.key)}">${c.value !== null ? "Hide" : "Show"}</button>
+       <button class="btn small" data-cp="${esc(c.key)}">Copy</button> <button class="btn small" data-chg="${esc(c.key)}">Change</button></td></tr>`).join("")}</tbody></table>`;
+  box.querySelectorAll("[data-show]").forEach(b => b.onclick = () => loadCreds(ns, b.textContent === "Show" ? b.dataset.show : null));
+  box.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => {
+    const v = (await api(`/api/credentials?ns=${encodeURIComponent(ns)}&reveal=${encodeURIComponent(b.dataset.cp)}`)).credentials.find(c => c.key === b.dataset.cp).value;
+    copy(v, "Password copied");
+  });
+  box.querySelectorAll("[data-chg]").forEach(b => b.onclick = () => changeSecret(ns, b.dataset.chg));
+}
+
+function changeSecret(ns, key) {
+  const warn = key === "DB_PASSWORD" ? `<div class="notice err">The PostgreSQL user keeps its old password: change DB_PASSWORD only together with an <code>ALTER ROLE</code> in the database.</div>` : "";
+  openModal(`<h2>Change ${esc(key)}</h2>${warn}<label class="field"><span>New value</span><input id="secVal" type="password" autocomplete="new-password"></label>
+    <p class="hint">MSR restarts to pick up the new value (2 to 5 minutes).</p>
+    <div class="toolbar"><button class="btn primary" id="secOk">Save and restart MSR</button><button class="btn" data-close>Cancel</button></div>`);
+  $("#secVal").focus();
+  $("#secOk").onclick = () => { const v = $("#secVal").value; if (!v) return; closeModal(); runJob(api("/api/secret", { body: { ns, set: { [key]: v } } }), () => loadCreds(ns)); };
+}
+
+async function loadEnv(ns) {
+  let r; try { r = await api(`/api/env?ns=${encodeURIComponent(ns)}`); } catch (e) { $("#env").textContent = e.message; return; }
+  const orig = Object.fromEntries(r.env.map(e => [e.key, e.value]));
+  const rows = r.env.map(e => ({ key: e.key, value: e.value, isNew: false, removed: false }));
+  const box = $("#env"); box.classList.remove("muted");
+  const draw = () => {
+    const changes = rows.filter(x => x.removed ? !x.isNew : x.isNew ? x.key : orig[x.key] !== x.value).length;
+    box.innerHTML = `<table class="stack"><thead><tr><th style="width:34%">Variable</th><th>Value</th><th></th></tr></thead><tbody>${rows.map((x, i) => {
+      const cls = x.removed ? "removed" : (x.isNew || orig[x.key] !== x.value) ? "changed" : "";
+      return `<tr class="${cls}"><td>${x.isNew ? `<input data-k="${i}" value="${esc(x.key)}" placeholder="NEW_VARIABLE" aria-label="Variable name">` : `<b class="mono">${esc(x.key)}</b>`}</td>
+        <td><input data-v="${i}" value="${esc(x.value)}" ${x.removed ? "disabled" : ""} aria-label="Value of ${esc(x.key)}" spellcheck="false"></td>
+        <td class="actions"><button class="btn small" data-rm="${i}">${x.removed ? "Keep" : "Remove"}</button></td></tr>`; }).join("")}</tbody></table>
+      <div class="toolbar" style="margin-top:12px"><button class="btn" id="envAdd">Add variable</button><span class="spacer"></span>
+        <span class="muted">${changes ? `${changes} change${changes > 1 ? "s" : ""}` : "No change"}</span>
+        <button class="btn" id="envReset" ${changes ? "" : "disabled"}>Discard</button>
+        <button class="btn primary" id="envApply" ${changes ? "" : "disabled"}>Apply and restart MSR</button></div>`;
+    box.querySelectorAll("[data-v]").forEach(inp => inp.oninput = () => { rows[inp.dataset.v].value = inp.value; mark(); });
+    box.querySelectorAll("[data-k]").forEach(inp => inp.oninput = () => { rows[inp.dataset.k].key = inp.value.trim(); mark(); });
+    box.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { const x = rows[b.dataset.rm]; if (x.isNew) rows.splice(b.dataset.rm, 1); else x.removed = !x.removed; draw(); });
+    $("#envAdd").onclick = () => { rows.push({ key: "", value: "", isNew: true, removed: false }); draw(); box.querySelector(`[data-k="${rows.length - 1}"]`).focus(); };
+    $("#envReset").onclick = () => loadEnv(ns);
+    $("#envApply").onclick = () => {
+      const set = {}, unset = [];
+      rows.forEach(x => { if (x.removed) { if (!x.isNew) unset.push(x.key); } else if (x.key && (x.isNew || orig[x.key] !== x.value)) set[x.key] = x.value; });
+      runJob(api("/api/env", { body: { ns, set, unset } }), () => loadEnv(ns));
+    };
+  };
+  // refresh the change counter and row highlight without losing focus
+  const mark = () => {
+    const changes = rows.filter(x => x.removed ? !x.isNew : x.isNew ? x.key : orig[x.key] !== x.value).length;
+    box.querySelectorAll("tbody tr").forEach((tr, i) => { const x = rows[i]; tr.className = x.removed ? "removed" : (x.isNew || orig[x.key] !== x.value) ? "changed" : ""; });
+    box.querySelector(".toolbar .muted").textContent = changes ? `${changes} change${changes > 1 ? "s" : ""}` : "No change";
+    $("#envApply").disabled = $("#envReset").disabled = !changes;
+  };
+  draw();
+}
+
+async function showLogs(ns, comp) {
+  openModal(`<h2>${esc(comp)} logs <small>last 400 lines</small></h2><pre class="log" id="logBox">Loading…</pre>
+    <div class="toolbar" style="margin-top:12px"><button class="btn" id="logRefresh">Refresh</button><button class="btn" id="logCopy">Copy</button><span class="spacer"></span><button class="btn" data-close>Close</button></div>`);
+  const load = async () => { try { const r = await api(`/api/logs?ns=${encodeURIComponent(ns)}&component=${encodeURIComponent(comp)}`); const b = $("#logBox"); b.textContent = r.text || "(empty)"; b.scrollTop = b.scrollHeight; } catch (e) { $("#logBox").textContent = e.message; } };
+  $("#logRefresh").onclick = load; $("#logCopy").onclick = () => copy($("#logBox").textContent, "Logs copied"); load();
+}
+
+function confirmDestroy(ns) {
+  openModal(`<h2>Delete ${esc(ns)}?</h2><div class="notice err">Every component and all data in the namespace (Kafka messages, database, MSR /data) are deleted. This cannot be undone.</div>
+    <label class="field"><span>Type <code>${esc(ns)}</code> to confirm</span><input id="dconf" autocomplete="off" spellcheck="false"></label>
+    <div class="toolbar"><button class="btn danger" id="dOk" disabled>Delete namespace</button><button class="btn" data-close>Cancel</button></div>`);
+  $("#dconf").oninput = e => $("#dOk").disabled = e.target.value !== ns; $("#dconf").focus();
+  $("#dOk").onclick = () => { closeModal(); runJob(api("/api/destroy", { body: { ns, confirm: ns } }), async () => { await loadNamespaces(); go({ type: "home" }); }); };
+}
+
+// ------------------------------------------------------------------ profiles
+async function viewProfile(main) {
+  const p = S.profiles.find(x => x.id === S.view.id); if (!p) return viewHome(main);
+  const deployed = S.namespaces.includes(p.namespace);
+  main.innerHTML = `<div class="pagehead"><div><h1>${esc(p.name)}</h1><p class="mono">${esc(p.path)}</p></div>
+      <div class="toolbar">${deployed ? `<button class="btn" id="openNs">Open ${esc(p.namespace)}</button>` : ""}
+      <button class="btn primary" id="deploy" ${S.session?.loggedIn ? "" : "disabled title='Connect to a cluster first'"}>${deployed ? "Redeploy" : "Deploy"} to ${esc(p.namespace)}</button></div></div>
+    ${S.session?.loggedIn ? "" : `<div class="notice">Connect to a cluster to deploy this profile. <button class="linkbtn" id="toConnect">Connect</button></div>`}
+    <div class="grid">
+      <div class="card"><h2>Stack</h2><table><tbody>
+        <tr><td class="muted">Namespace</td><td class="mono">${esc(p.namespace)}</td></tr>
+        <tr><td class="muted">MSR base image</td><td class="mono">${esc(p.baseImage || "not set")}</td></tr>
+        <tr><td class="muted">Components</td><td><div class="chips"><span class="chip">MSR</span>${p.components.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div></td></tr>
+        <tr><td class="muted">Post-deploy hook</td><td>${p.hook ? "yes" : "no"}</td></tr></tbody></table></div>
+      <div class="card"><h2>Packages <small>baked into the image</small></h2>
+        <div id="pkgs">${p.packages.length ? `<table><tbody>${p.packages.map(k => `<tr><td class="mono">${esc(k)}</td><td class="actions"><button class="btn small" data-delpkg="${esc(k)}">Remove</button></td></tr>`).join("")}</tbody></table>` : `<p class="muted">No package yet. MSR starts with its built-in packages only.</p>`}</div>
+        <div class="drop" id="drop" tabindex="0" role="button" style="margin-top:12px">Drop a .zip of package folders here, or click to choose one</div>
+        <input type="file" id="zip" accept=".zip,application/zip" hidden></div>
+      <div class="card wide"><h2>Configuration files</h2>
+        <div class="tabs" role="tablist">${["profile.env", "msr.env", "secrets.env", "application.properties", "kafka-topics.txt"].map((f, i) =>
+          `<button role="tab" data-file="${f}" aria-selected="${i === 1}">${f}</button>`).join("")}</div>
+        <p class="hint" id="fileHint"></p>
+        <textarea id="fileText" rows="16" spellcheck="false"></textarea>
+        <div class="toolbar" style="margin-top:10px"><span class="muted" id="fileState"></span><span class="spacer"></span><button class="btn primary" id="fileSave">Save file</button></div></div>
+    </div>`;
+  $("#toConnect") && ($("#toConnect").onclick = () => go({ type: "connect" }));
+  $("#openNs") && ($("#openNs").onclick = () => go({ type: "ns", id: p.namespace }));
+  $("#deploy").onclick = () => runJob(api("/api/deploy", { body: { id: p.id } }), async () => { await loadNamespaces(); renderSidebar(); }, true);
+  const hints = {
+    "profile.env": "Namespace, base image, optional components, database name, route restrictions. See docs/profile.md.",
+    "msr.env": "Endpoints and other non-secret settings, one KEY=VALUE per line. Applied on every deploy.",
+    "secrets.env": "Passwords, one KEY=VALUE per line. @MSR_ADMIN_PASSWORD or @DB_PASSWORD reuse a generated password. Added once; change them later from the dashboard.",
+    "application.properties": "MSR configuration variables, read at start-up. Use $env{NAME} for values that come from msr.env or secrets.env.",
+    "kafka-topics.txt": "One topic per line: name or name:partitions.",
+  };
+  let current = "msr.env", saved = "";
+  const loadFile = async f => {
+    current = f; document.querySelectorAll("[data-file]").forEach(b => b.setAttribute("aria-selected", b.dataset.file === f));
+    $("#fileHint").textContent = hints[f];
+    const r = await api(`/api/profiles/file?id=${encodeURIComponent(p.id)}&file=${encodeURIComponent(f)}`);
+    $("#fileText").value = saved = r.content; $("#fileState").textContent = "";
+  };
+  document.querySelectorAll("[data-file]").forEach(b => b.onclick = () => {
+    if ($("#fileText").value !== saved && !confirm("Discard unsaved changes?")) return; loadFile(b.dataset.file).catch(fail);
+  });
+  $("#fileText").oninput = () => $("#fileState").textContent = $("#fileText").value !== saved ? "Unsaved changes" : "";
+  $("#fileSave").onclick = async () => {
+    try { await api("/api/profiles/file", { body: { id: p.id, file: current, content: $("#fileText").value } }); saved = $("#fileText").value; $("#fileState").textContent = "Saved"; await loadProfiles(); }
+    catch (e) { fail(e); }
+  };
+  loadFile("msr.env").catch(fail);
+  const drop = $("#drop"), zip = $("#zip");
+  const upload = async file => {
+    drop.textContent = `Uploading ${file.name}…`;
+    try { const r = await api(`/api/profiles/packages?id=${encodeURIComponent(p.id)}`, { raw: await file.arrayBuffer() }); toast(`${r.files} files added`); await loadProfiles(); go(S.view); }
+    catch (e) { fail(e); drop.textContent = "Drop a .zip of package folders here, or click to choose one"; }
+  };
+  drop.onclick = () => zip.click(); drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); zip.click(); } };
+  zip.onchange = () => zip.files[0] && upload(zip.files[0]);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); }; drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]); };
+  document.querySelectorAll("[data-delpkg]").forEach(b => b.onclick = async () => {
+    if (!confirm(`Remove package ${b.dataset.delpkg} from the profile?`)) return;
+    try { await api("/api/profiles/package/delete", { body: { id: p.id, package: b.dataset.delpkg } }); await loadProfiles(); go(S.view); } catch (e) { fail(e); }
+  });
+}
+
+async function viewNew(main) {
+  main.innerHTML = `<div class="pagehead"><div><h1>New PoC</h1><p>Creates a profile folder in <span class="mono">${esc(S.profilesRoot || "profiles/")}</span>. You can edit everything afterwards.</p></div></div>
+  <div class="grid">
+   <div class="card"><h2>Identity</h2>
+    <div class="row2"><label class="field"><span>Name</span><input id="nName" placeholder="acme-poc" spellcheck="false"><small>Lowercase letters, digits and dashes</small></label>
+    <label class="field"><span>OpenShift namespace</span><input id="nNs" placeholder="same as name" spellcheck="false"></label></div>
+    <label class="field"><span>MSR base image</span><input id="nImg" list="imgs" placeholder="registry.example.com/webmethods-microservicesruntime:12.1" spellcheck="false"><datalist id="imgs"></datalist>
+      <small>An MSR image you are entitled to, present in your local podman or docker engine.</small></label>
+    <label class="field"><span>Packages folder <span class="muted" style="font-weight:400">(optional)</span></span><input id="nPkg" placeholder="/home/me/workspace/packages" spellcheck="false">
+      <small>Each subfolder is copied as a package. You can also upload a zip later.</small></label></div>
+   <div class="card"><h2>Components</h2>
+    <div class="checks" style="flex-direction:column;gap:10px">
+      <label><input type="checkbox" id="cKafka" checked><span><b>Kafka</b><small>Single-node broker with Kafka UI</small></span></label>
+      <label><input type="checkbox" id="cPg" checked><span><b>PostgreSQL</b><small>Database for JDBC adapter connections</small></span></label>
+      <label><input type="checkbox" id="cObs" checked><span><b>Monitoring</b><small>Grafana, Prometheus, Tempo, OpenTelemetry Collector</small></span></label></div>
+    <div class="row2" id="dbRow" style="margin-top:14px"><label class="field"><span>Database name</span><input id="nDb" value="app"></label><label class="field"><span>Database user</span><input id="nDbU" value="app"></label></div>
+    <label class="field"><span>Allowed source IP ranges <span class="muted" style="font-weight:400">(optional)</span></span><input id="nCidr" placeholder="203.0.113.0/24 198.51.100.7/32" spellcheck="false"><small>Empty: the routes are open to the internet.</small></label></div>
+   <div class="card wide"><h2>Endpoints and passwords</h2>
+    <div class="row2"><label class="field"><span>Endpoints and settings (msr.env)</span><textarea id="nEnv" rows="7" spellcheck="false">BACKEND_URL=https://httpbin.org/anything
+BACKEND_USER=demo</textarea><small>Read in application.properties with $env{NAME}</small></label>
+    <label class="field"><span>Passwords (secrets.env)</span><textarea id="nSec" rows="7" spellcheck="false">BACKEND_PASSWORD=change-me</textarea><small>Stored in an OpenShift secret, never displayed in the image</small></label></div>
+    <label class="field" id="topicRow"><span>Kafka topics</span><textarea id="nTop" rows="3" spellcheck="false">orders.received
+orders.dlt:1</textarea></label>
+    <div id="newErr"></div>
+    <div class="toolbar"><button class="btn primary" id="create">Create profile</button><span class="spacer"></span>
+      <span class="muted">Already have a profile folder?</span><input id="addPath" placeholder="/path/to/profile" style="max-width:260px" spellcheck="false"><button class="btn" id="addBtn">Add</button></div></div>
+  </div>`;
+  api("/api/images").then(r => $("#imgs").innerHTML = r.images.map(i => `<option value="${esc(i)}">`).join("")).catch(() => {});
+  const sync = () => { $("#dbRow").style.display = $("#cPg").checked ? "" : "none"; $("#topicRow").style.display = $("#cKafka").checked ? "" : "none"; };
+  ["#cKafka", "#cPg"].forEach(s => $(s).onchange = sync); sync();
+  $("#create").onclick = async () => {
+    const comps = [["#cKafka", "kafka"], ["#cPg", "postgres"], ["#cObs", "observability"]].filter(([s]) => $(s).checked).map(([, c]) => c);
+    const body = { name: $("#nName").value.trim(), namespace: $("#nNs").value.trim(), baseImage: $("#nImg").value.trim(), packagesPath: $("#nPkg").value.trim(),
+      components: comps, dbName: $("#nDb").value.trim(), dbUser: $("#nDbU").value.trim(), allowedCidrs: $("#nCidr").value.trim(),
+      msrEnv: $("#nEnv").value, secrets: $("#nSec").value, topics: comps.includes("kafka") ? $("#nTop").value : null };
+    try { const p = await api("/api/profiles", { body }); await loadProfiles(); toast("Profile created"); go({ type: "profile", id: p.id }); }
+    catch (e) { $("#newErr").innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+  };
+  $("#addBtn").onclick = async () => {
+    try { const p = await api("/api/profiles/add", { body: { path: $("#addPath").value.trim() } }); await loadProfiles(); go({ type: "profile", id: p.id }); }
+    catch (e) { $("#newErr").innerHTML = `<div class="notice err">${esc(e.message)}</div>`; }
+  };
+}
+
+// ------------------------------------------------------------------ jobs
+async function runJob(promise, onDone, isDeploy) {
+  let job; try { job = await promise; } catch (e) { return fail(e); }
+  S.job = job; S.jobLines = []; S.drawerOpen = true; S.onDone = onDone; renderDrawer();
+  const es = new EventSource(`/api/jobs/${job.id}/stream?token=${encodeURIComponent(TOKEN)}`);
+  es.addEventListener("line", e => { S.jobLines.push(JSON.parse(e.data)); appendLog(); });
+  es.addEventListener("status", e => {
+    const prev = S.job.state; S.job = JSON.parse(e.data); renderDrawerHead();
+    if (S.job.state !== "running") {
+      es.close();
+      if (prev === "running") { toast(S.job.state === "succeeded" ? `${S.job.title}: done` : `${S.job.title}: failed`); S.onDone && S.onDone(); }
+      if (S.job.state === "succeeded" && isDeploy && S.view?.type === "profile") {
+        const p = S.profiles.find(x => x.id === S.view.id); if (p) go({ type: "ns", id: p.namespace });
+      }
+    }
+  });
+  es.onerror = () => { es.close(); };
+}
+function renderDrawer() {
+  const d = $("#drawer"); if (!S.job) { d.innerHTML = ""; return; }
+  d.innerHTML = `<section class="drawer ${S.drawerOpen ? "" : "collapsed"}" aria-label="Running task"><header id="dHead"></header>
+    <div class="body"><ol class="steps" id="dSteps"></ol><pre class="log" id="dLog"></pre></div></section>`;
+  $("#dHead").onclick = e => { if (e.target.closest("button")) return; S.drawerOpen = !S.drawerOpen; $(".drawer").classList.toggle("collapsed", !S.drawerOpen); };
+  renderDrawerHead(); appendLog(true);
+}
+function renderDrawerHead() {
+  const j = S.job, h = $("#dHead"); if (!h) return;
+  const pill = j.state === "running" ? `<span class="pill starting">running</span>` : j.state === "succeeded" ? `<span class="pill ready">done</span>` : `<span class="pill error">failed</span>`;
+  h.innerHTML = `${pill}<span class="title">${esc(j.title)}</span><span class="stepl">${j.step ? `step ${j.step.n} of ${j.step.of}: ${esc(j.step.label)}` : ""}</span>
+    <button class="btn small" id="dCopy">Copy log</button>${j.state !== "running" ? `<button class="btn small" id="dClose">Close</button>` : ""}`;
+  $("#dCopy").onclick = () => copy(S.jobLines.join("\n"), "Log copied");
+  $("#dClose") && ($("#dClose").onclick = () => { S.job = null; renderDrawer(); });
+  const st = $("#dSteps");
+  if (j.step || j.title.startsWith("Deploy")) {
+    const of = j.step?.of || 8, n = j.step?.n || 0;
+    st.style.display = ""; st.className = `steps ${j.state === "failed" ? "failed" : ""}`;
+    st.innerHTML = Array.from({ length: of }, (_, i) => `<li class="${i + 1 < n || (i + 1 === n && j.state === "succeeded") ? "done" : i + 1 === n ? "now" : ""}"></li>`).join("");
+  } else st.style.display = "none";
+}
+function appendLog(all) {
+  const b = $("#dLog"); if (!b) return;
+  const stick = b.scrollTop + b.clientHeight >= b.scrollHeight - 30;
+  b.textContent = S.jobLines.join("\n"); if (stick || all) b.scrollTop = b.scrollHeight;
+}
+
+// ------------------------------------------------------------------ modal
+function openModal(html) {
+  const m = $("#modal"); m.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div class="card">${html}</div></div>`;
+  m.querySelectorAll("[data-close]").forEach(b => b.onclick = closeModal);
+  m.firstChild.onclick = e => { if (e.target === m.firstChild) closeModal(); };
+}
+function closeModal() { $("#modal").innerHTML = ""; }
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+// ------------------------------------------------------------------ start
+(async () => {
+  if (!TOKEN) { $("#main").innerHTML = `<div class="notice err">Missing session token. Open the URL printed by <code>msrkit ui</code> in your terminal.</div>`; return; }
+  renderSidebar();
+  try {
+    await Promise.all([loadSession(), loadProfiles()]);
+    await loadNamespaces();
+  } catch (e) { $("#main").innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
+  try { const j = (await api("/api/jobs")).jobs.find(x => x.state === "running"); if (j) runJob(Promise.resolve(j)); } catch (e) {}
+  if (!S.session.loggedIn) go({ type: "connect" });
+  else go(S.namespaces.length ? { type: "ns", id: S.namespaces[0] } : { type: "home" });
+})();
+</script>
+</body>
+</html>

@@ -76,6 +76,33 @@ The first deploy takes 5 to 10 minutes, mostly pushing the MSR image and pulling
 images. Later deploys are faster. `msrkit deploy` is idempotent: run it again after you change
 packages or configuration.
 
+## Web console
+
+Prefer a browser? `./msrkit ui` opens a local console at `http://127.0.0.1:8765`. It runs the same
+commands as the CLI, with your own `oc` session.
+
+![msrkit console: stack topology with live component states, public links, credentials and endpoints](docs/img/console.png)
+
+From the console you can:
+
+- **connect** by pasting the `oc login` command from the OpenShift console;
+- **create a PoC profile** with a form: base image (local MSR images are suggested), packages
+  folder or zip upload, components, endpoints, passwords and Kafka topics;
+- **edit the profile files** and **deploy**, with step-by-step progress and the live log;
+- **watch the stack**, through a topology diagram whose nodes change colour with each component's
+  state and an MSR health check, refreshed every 10 seconds;
+- **share access**: copy the HTTPS links, and show or copy passwords;
+- **change endpoints and secrets** in a table that highlights changes, then apply with an MSR
+  restart;
+- **operate** the stack: read the logs and restart each component, or delete the namespace
+  (type its name to confirm).
+
+The console needs only Python 3.8+, with no package to install and no CDN, so it also works
+offline. It listens on 127.0.0.1 only, and every call must carry the random session token that
+appears in the URL printed at start-up. Run `./msrkit ui --port 9000 --no-browser` to choose
+another port and skip opening the browser. Profiles are created in `profiles/` (or
+`$MSRKIT_PROFILES`), and profile folders stored elsewhere can be added from the console.
+
 ## A profile = one PoC
 
 The kit is generic. Everything that belongs to one project lives in a **profile folder**, which you
@@ -115,6 +142,7 @@ point the PoC at the client's test systems, change a variable. You don't need to
 ./msrkit logs [msr|kafka|postgres|grafana|...]
 ./msrkit restart [component]
 ./msrkit destroy                         # deletes the namespace and all data (asks for confirmation)
+./msrkit ui                              # the same, in a browser
 ```
 
 All commands take `-n <namespace>`. The default is `$MSRKIT_NAMESPACE`, then `msr-poc`. Changes
@@ -159,7 +187,8 @@ sees only that namespace.
 ## Repository layout
 
 ```
-msrkit                       CLI (deploy and day-2 operations)
+msrkit                       CLI (deploy and day-2 operations; `msrkit ui` starts the console)
+ui/                          web console: server.py (Python stdlib) + index.html (no build step)
 manifests/                   msr, kafka, postgres, observability (plain YAML, __PLACEHOLDERS__)
 images/Dockerfile            base image + packages + data seed
 config/msr/base.properties   kit defaults merged before the profile's properties

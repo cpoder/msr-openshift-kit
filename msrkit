@@ -11,6 +11,7 @@
 #   msrkit logs [component]              follow logs (default: msr)
 #   msrkit restart [component]           restart a component (default: msr)
 #   msrkit destroy [--yes]               delete the whole namespace (data included)
+#   msrkit ui [--port N] [--no-browser]  local web console (http://127.0.0.1:8765)
 #
 # Global option: -n <namespace> (default: $MSRKIT_NAMESPACE, else the profile's NAMESPACE, else msr-poc)
 set -euo pipefail
@@ -289,6 +290,7 @@ set -- "${args[@]+"${args[@]}"}"
 cmd=$1; shift
 case $cmd in
   deploy|status|urls|credentials|env|secret|logs|restart|destroy) "cmd_$cmd" "$@";;
+  ui) command -v python3 >/dev/null || die "python3 is required for the console"; exec python3 "$KIT_DIR/ui/server.py" "$@";;
   help) usage;;
   *) die "unknown command '$cmd' (see: msrkit --help)";;
 esac
