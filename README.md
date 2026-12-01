@@ -175,15 +175,36 @@ itself sets in `msr.env`.
 
 ### Giving the client access to change endpoints
 
-Create a namespace-scoped account rather than sharing the cluster admin. For example, on
-TechZone, with an htpasswd user created by the cluster admin:
+`msrkit grant` gives someone a namespace-scoped account instead of the cluster admin. It can see
+pods, logs, routes and the non-secret configuration, set **overrides**, and restart MSR. It
+cannot read `msr-secrets` (the generated passwords), exec into pods, or touch other components.
+
+Overrides live in two objects that `msrkit deploy` creates empty and then never touches:
+`msr-user-env` (ConfigMap) and `msr-user-secrets` (Secret). MSR loads them last, so their keys win
+over the profile and the generated values:
 
 ```bash
-oc adm policy add-role-to-user edit client-user -n my-poc
+msrkit env --overrides BACKEND_URL=https://test.client.example/api   # then MSR restarts
+msrkit secret --overrides BACKEND_PASSWORD=-                          # value read from stdin
+msrkit env --overrides --unset BACKEND_URL                            # back to the profile value
 ```
 
-The client then runs `oc login` and `msrkit env ... -n my-poc` with their own credentials and
-sees only that namespace.
+Two ways to create the account:
+
+```bash
+# A user who can log in to the cluster (their identity provider)
+msrkit grant jane@client.example -n my-poc
+
+# Anyone else: a service account and a kubeconfig file holding its token
+msrkit grant --service-account client -n my-poc --kubeconfig ./kubeconfig-client
+```
+
+On TechZone, the cluster's identity provider (IBMid) is enforced by GitOps: an htpasswd provider
+you add is removed within minutes. Use `--service-account` for client accounts. Hand the kubeconfig
+over through a secure channel; the client then runs
+`KUBECONFIG=./kubeconfig-client msrkit -n my-poc status`. A service account cannot log in to the
+OpenShift web console. Remove access with `msrkit revoke --service-account client -n my-poc`, which
+also invalidates the token.
 
 ## Security notes
 

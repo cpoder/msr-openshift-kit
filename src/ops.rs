@@ -1,6 +1,6 @@
-//! Day-2 commands: status, urls, credentials, env, secret, logs, restart, destroy, init.
+//! Day-2 commands: status, urls, credentials, env, secret, logs, restart, grant, revoke, destroy, init.
 
-use crate::deploy::{put_object, read_configmap, read_secret, secret};
+use crate::deploy::{put_object, read_configmap, read_secret, read_secret_named, secret};
 use crate::util::*;
 use std::io::Write;
 
@@ -56,7 +56,7 @@ pub fn status(ns: &str) -> Res<()> {
 
 pub fn credentials(ns: &str, show: bool) -> Res<()> {
     need_login()?;
-    let s = read_secret(ns)?.ok_or_else(|| format!("no msr-secrets in namespace {ns}"))?;
+    let s = read_secret(ns)?.ok_or_else(|| format!("cannot read msr-secrets in namespace {ns} (not deployed, or no permission: delegated accounts never see it)"))?;
     for (k, v) in &s {
         let shown = if show { v.clone() } else { format!("{}********", v.chars().take(2).collect::<String>()) };
         println!("  {k:<24} {shown}");
@@ -76,9 +76,13 @@ pub fn restart(ns: &str, comp: &str) -> Res<()> {
 }
 
 /// No argument: list. KEY=VALUE...: set. --unset KEY...: remove. Then restart MSR.
+/// With --overrides: the delegated msr-user-env ConfigMap instead of msr-env.
 pub fn env(ns: &str, args: &[String]) -> Res<()> {
     need_login()?;
-    let mut cur = read_configmap(ns, "msr-env")?.ok_or_else(|| format!("no msr-env in namespace {ns} (deploy first)"))?;
+    let cm_name = if args.iter().any(|a| a == "--overrides") { "msr-user-env" } else { "msr-env" };
+    let args: Vec<String> = args.iter().filter(|a| *a != "--overrides").cloned().collect();
+    let args = &args[..];
+    let mut cur = read_configmap(ns, cm_name)?.ok_or_else(|| format!("no {cm_name} in namespace {ns} (deploy first)"))?;
     if args.is_empty() {
         for (k, v) in &cur {
             println!("  {k}={v}");
@@ -109,7 +113,7 @@ pub fn env(ns: &str, args: &[String]) -> Res<()> {
     for (k, v) in &set {
         cur.insert(k.clone(), v.clone());
     }
-    let mut cm = crate::deploy::configmap("msr-env", &[]);
+    let mut cm = crate::deploy::configmap(cm_name, &[]);
     cm["data"] = serde_json::Value::Object(cur.into_iter().map(|(k, v)| (k, serde_json::Value::String(v))).collect());
     put_object(ns, &cm)?;
     info(&format!("updated: {}", set.iter().map(|x| x.0.as_str()).chain(unset.iter().map(|x| x.as_str())).collect::<Vec<_>>().join(" ")));
@@ -120,10 +124,13 @@ pub fn env(ns: &str, args: &[String]) -> Res<()> {
 /// the process list). Then restart MSR.
 pub fn secret_set(ns: &str, args: &[String]) -> Res<()> {
     need_login()?;
+    let name = if args.iter().any(|a| a == "--overrides") { "msr-user-secrets" } else { "msr-secrets" };
+    let args: Vec<String> = args.iter().filter(|a| *a != "--overrides").cloned().collect();
+    let args = &args[..];
     if args.is_empty() {
         return Err("usage: msrkit secret KEY=VALUE [...]   (KEY=- reads the value from stdin)".into());
     }
-    let mut cur = read_secret(ns)?.ok_or_else(|| format!("no msr-secrets in namespace {ns} (deploy first)"))?;
+    let mut cur = read_secret_named(ns, name)?.ok_or_else(|| format!("no {name} in namespace {ns} (deploy first)"))?;
     let mut keys = vec![];
     for a in args {
         let (k, v) = a.split_once('=').ok_or("expected KEY=VALUE")?;
@@ -143,7 +150,7 @@ pub fn secret_set(ns: &str, args: &[String]) -> Res<()> {
         cur.insert(k.to_string(), v);
         keys.push(k.to_string());
     }
-    put_object(ns, &secret("msr-secrets", &cur))?;
+    put_object(ns, &secret(name, &cur))?;
     info(&format!("updated: {}", keys.join(" ")));
     restart(ns, "msr")?;
     info("pods reading the secret at start (postgres, grafana, kafka-ui) keep the old value until 'msrkit restart <component>'.");
@@ -186,4 +193,120 @@ pub fn init(dir: &std::path::Path) -> Res<()> {
     info(&format!("profile created in {}", dir.display()));
     info("next: edit profile.env (NAMESPACE, MSR_BASE_IMAGE), add packages/, then: msrkit deploy <dir>");
     Ok(())
+}
+
+/// Who gets access: an OpenShift user, or a service account created in the namespace (for people
+/// who cannot log in to the cluster, e.g. when the identity provider is managed by the platform).
+pub enum Grantee {
+    User(String),
+    ServiceAccount(String),
+}
+
+fn label_of(g: &Grantee) -> String {
+    let n = match g {
+        Grantee::User(u) => format!("user-{u}"),
+        Grantee::ServiceAccount(s) => format!("sa-{s}"),
+    };
+    n.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).take(63).collect()
+}
+
+/// Read access to the namespace (no secrets, no exec) + edit the delegated overrides
+/// (msr-user-env, msr-user-secrets) + restart MSR. With a service account, writes a kubeconfig.
+pub fn grant(ns: &str, g: &Grantee, kubeconfig_out: Option<&std::path::Path>) -> Res<()> {
+    need_login()?;
+    let total = if matches!(g, Grantee::ServiceAccount(_)) { 4 } else { 2 };
+    step(1, total, "role msrkit-delegate");
+    let role = serde_json::json!({
+        "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role",
+        "metadata": {"name": "msrkit-delegate", "labels": {"app.kubernetes.io/managed-by": "msrkit"}},
+        "rules": [
+            {"apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["msr-user-env"], "verbs": ["get", "update", "patch"]},
+            {"apiGroups": [""], "resources": ["secrets"], "resourceNames": ["msr-user-secrets"], "verbs": ["get", "update", "patch"]},
+            {"apiGroups": ["apps"], "resources": ["deployments"], "resourceNames": ["msr"], "verbs": ["get", "patch"]},
+            {"apiGroups": [""], "resources": ["services/proxy"], "resourceNames": ["msr", "msr:http"], "verbs": ["get"]}
+        ]
+    });
+    oc_apply(ns, &role.to_string())?;
+    let label = label_of(g);
+    let subject = match g {
+        Grantee::User(u) => serde_json::json!({"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": u}),
+        Grantee::ServiceAccount(s) => {
+            if !valid_name(s) {
+                return Err(format!("invalid service account name: {s}"));
+            }
+            step(2, total, &format!("service account {s}"));
+            let sa = serde_json::json!({"apiVersion": "v1", "kind": "ServiceAccount",
+                "metadata": {"name": s, "labels": {"app.kubernetes.io/managed-by": "msrkit", "msrkit/grantee": label}}});
+            oc_apply(ns, &sa.to_string())?;
+            serde_json::json!({"kind": "ServiceAccount", "name": s, "namespace": ns})
+        }
+    };
+    step(if total == 4 { 3 } else { 2 }, total, "role bindings");
+    for (name, kind, rname) in [(format!("msrkit-view-{label}"), "ClusterRole", "view"), (format!("msrkit-delegate-{label}"), "Role", "msrkit-delegate")] {
+        let rb = serde_json::json!({
+            "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+            "metadata": {"name": name, "labels": {"app.kubernetes.io/managed-by": "msrkit", "msrkit/grantee": label}},
+            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": kind, "name": rname},
+            "subjects": [subject]
+        });
+        oc_apply(ns, &rb.to_string())?;
+    }
+    if let Grantee::ServiceAccount(s) = g {
+        step(4, total, "long-lived token and kubeconfig");
+        let tok_name = format!("{s}-token");
+        let sec = serde_json::json!({"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/service-account-token",
+            "metadata": {"name": tok_name, "annotations": {"kubernetes.io/service-account.name": s},
+                         "labels": {"app.kubernetes.io/managed-by": "msrkit", "msrkit/grantee": label}}});
+        oc_apply(ns, &sec.to_string())?;
+        let mut token = String::new();
+        for _ in 0..30 {
+            let o = oc(Some(ns), &["get", "secret", &tok_name, "-o", "json"])?;
+            if o.ok() {
+                let v: serde_json::Value = serde_json::from_str(&o.stdout).map_err(|e| e.to_string())?;
+                if let Some(t) = secret_value(&v["data"], "token") {
+                    token = t;
+                    break;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        if token.is_empty() {
+            return Err(format!("token of {tok_name} not populated"));
+        }
+        let server = oc(None, &["whoami", "--show-server"])?.stdout.trim().to_string();
+        let out = kubeconfig_out.map(|p| p.to_path_buf()).unwrap_or_else(|| std::path::PathBuf::from(format!("kubeconfig-{ns}-{s}")));
+        let kc = format!(
+            "apiVersion: v1\nkind: Config\nclusters:\n- name: {ns}\n  cluster:\n    server: {server}\nusers:\n- name: {s}\n  user:\n    token: {token}\ncontexts:\n- name: {ns}\n  context: {{cluster: {ns}, user: {s}, namespace: {ns}}}\ncurrent-context: {ns}\n"
+        );
+        write_private(&out, &kc)?;
+        info(&format!("kubeconfig written to {} (contains a token: share it through a secure channel)", out.display()));
+        info(&format!("usage: KUBECONFIG={} msrkit -n {ns} status", out.display()));
+    }
+    let who = match g {
+        Grantee::User(u) => u.clone(),
+        Grantee::ServiceAccount(s) => format!("service account {s}"),
+    };
+    info(&format!("{who} can now: view {ns} (pods, logs, config), set overrides with 'msrkit env --overrides' / 'msrkit secret --overrides', restart msr"));
+    Ok(())
+}
+
+pub fn revoke(ns: &str, g: &Grantee) -> Res<()> {
+    need_login()?;
+    let label = label_of(g);
+    step(1, 1, &format!("removing access ({label})"));
+    let sel = format!("msrkit/grantee={label}");
+    oc_ok(Some(ns), &["delete", "rolebinding,secret,serviceaccount", "-l", &sel, "--ignore-not-found"])?;
+    Ok(())
+}
+
+fn write_private(path: &std::path::Path, content: &str) -> Res<()> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    f.write_all(content.as_bytes()).map_err(|e| e.to_string())
 }

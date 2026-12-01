@@ -37,6 +37,8 @@ spec:
         envFrom:
         - configMapRef: {name: msr-env}       # profile/msr.env + kit defaults (edit to change endpoints)
         - secretRef: {name: msr-secrets}      # generated passwords + profile/secrets.env
+        - configMapRef: {name: msr-user-env, optional: true}     # delegated overrides (msrkit grant), never touched by deploy
+        - secretRef: {name: msr-user-secrets, optional: true}    # delegated secret overrides, same
         env:
         - {name: SAG_IS_CONFIG_PROPERTIES, value: /opt/webmethods/IntegrationServer/config-props/application.properties}
         ports: [{containerPort: 5555}]

@@ -19,8 +19,16 @@ Usage:
   msrkit env [KEY=VALUE ...]           show or change MSR environment variables, then restart MSR
   msrkit env --unset KEY [...]         remove MSR environment variables, then restart MSR
   msrkit secret KEY=VALUE [...]        change secrets (KEY=- reads the value from stdin), then restart MSR
+                                       env and secret take --overrides to write the delegated
+                                       msr-user-env / msr-user-secrets (they win over the rest)
   msrkit logs [component] [-f]         show (or follow) logs (default: msr)
   msrkit restart [component]           restart a component (default: msr)
+  msrkit grant <user>                  let an OpenShift user view the namespace, set the
+                                       delegated overrides and restart MSR
+  msrkit grant --service-account <name> [--kubeconfig <file>]
+                                       same for a service account, writes its kubeconfig
+  msrkit revoke <user> | --service-account <name>
+                                       remove that access
   msrkit destroy [--yes]               delete the whole namespace (data included)
   msrkit ui [--port N] [--no-browser]  local web console (http://127.0.0.1:8765)
   msrkit version
@@ -84,6 +92,20 @@ fn run(args: &[String], ns: &str, ns_flag: Option<&str>) -> util::Res<()> {
         "secret" => ops::secret_set(ns, rest),
         "logs" => ops::logs(ns, &first().unwrap_or_else(|| "msr".into()), has("-f") || has("--follow")),
         "restart" => ops::restart(ns, &first().unwrap_or_else(|| "msr".into())),
+        "grant" | "revoke" => {
+            let opt = |f: &str| rest.iter().position(|a| a == f).and_then(|i| rest.get(i + 1)).cloned();
+            let g = if let Some(sa) = opt("--service-account") {
+                ops::Grantee::ServiceAccount(sa)
+            } else {
+                let u = rest.iter().find(|a| !a.starts_with('-')).cloned();
+                ops::Grantee::User(u.ok_or("usage: msrkit grant|revoke <openshift-user> | --service-account <name> [--kubeconfig <file>]")?)
+            };
+            if cmd.as_str() == "grant" {
+                ops::grant(ns, &g, opt("--kubeconfig").map(PathBuf::from).as_deref())
+            } else {
+                ops::revoke(ns, &g)
+            }
+        }
         "destroy" => ops::destroy(ns, has("--yes")),
         "ui" => {
             let mut port = std::env::var("MSRKIT_UI_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8765u16);

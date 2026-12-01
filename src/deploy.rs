@@ -118,7 +118,11 @@ pub fn secret(name: &str, values: &BTreeMap<String, String>) -> Value {
 }
 
 pub fn read_secret(ns: &str) -> Res<Option<BTreeMap<String, String>>> {
-    let o = oc(Some(ns), &["get", "secret", "msr-secrets", "-o", "json"])?;
+    read_secret_named(ns, "msr-secrets")
+}
+
+pub fn read_secret_named(ns: &str, name: &str) -> Res<Option<BTreeMap<String, String>>> {
+    let o = oc(Some(ns), &["get", "secret", name, "-o", "json"])?;
     if !o.ok() {
         return Ok(None);
     }
@@ -387,6 +391,13 @@ pub fn deploy(profile_dir: &Path, ns_override: Option<&str>) -> Res<()> {
     let mut cm_env = configmap("msr-env", &env_files);
     cm_env["data"] = Value::Object(env.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect());
     put_object(ns, &cm_env)?;
+    // Delegated overrides: created empty once, then owned by the people given access (msrkit grant).
+    if !oc(Some(ns), &["get", "configmap", "msr-user-env", "-o", "name"])?.ok() {
+        put_object(ns, &configmap("msr-user-env", &[]))?;
+    }
+    if !oc(Some(ns), &["get", "secret", "msr-user-secrets", "-o", "name"])?.ok() {
+        put_object(ns, &secret("msr-user-secrets", &BTreeMap::new()))?;
+    }
     let mut props = format!("{}\n", A::BASE_PROPERTIES);
     if let Ok(t) = std::fs::read_to_string(p.dir.join("application.properties")) {
         props.push_str(&t);

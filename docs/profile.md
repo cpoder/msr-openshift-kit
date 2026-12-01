@@ -59,6 +59,8 @@ The kit sets these defaults only when a key is missing:
 
 Precedence: the kit defaults come first. The profile's `msr.env` is applied on every deploy and
 overrides them. Keys set with `msrkit env` that are not in `msr.env` survive later deploys.
+Keys in the delegated `msr-user-env` and `msr-user-secrets` objects (`msrkit env --overrides`,
+`msrkit secret --overrides`) win over all of the above, and deploys never change them.
 
 ## secrets.env
 
