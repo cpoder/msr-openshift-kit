@@ -19,6 +19,7 @@ Usage:
   msrkit env [KEY=VALUE ...]           show or change MSR environment variables, then restart MSR
   msrkit env --unset KEY [...]         remove MSR environment variables, then restart MSR
   msrkit secret KEY=VALUE [...]        change secrets (KEY=- reads the value from stdin), then restart MSR
+  msrkit secret --unset KEY [...]      remove secrets (not the generated ones), then restart MSR
                                        env and secret take --overrides to write the delegated
                                        msr-user-env / msr-user-secrets (they win over the rest)
   msrkit logs [component] [-f]         show (or follow) logs (default: msr)

@@ -187,6 +187,7 @@ over the profile and the generated values:
 msrkit env --overrides BACKEND_URL=https://test.client.example/api   # then MSR restarts
 msrkit secret --overrides BACKEND_PASSWORD=-                          # value read from stdin
 msrkit env --overrides --unset BACKEND_URL                            # back to the profile value
+msrkit secret --overrides --unset BACKEND_PASSWORD
 ```
 
 Two ways to create the account:
