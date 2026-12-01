@@ -1,0 +1,20 @@
+[package]
+name = "msrkit"
+version = "0.2.0"
+edition = "2021"
+description = "Deploy and operate IBM webMethods Microservices Runtime stacks on OpenShift (CLI + local web console)"
+license = "Apache-2.0"
+repository = "https://github.com/cpoder/msr-openshift-kit"
+rust-version = "1.75"
+
+[dependencies]
+serde_json = "1"
+getrandom = "0.2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -9,10 +9,10 @@ cluster, run `msrkit deploy`, and send the URLs to your client. Nothing in the k
 TechZone, though. It works on any OpenShift 4.x where you are cluster-admin.
 
 ```
-$ ./msrkit deploy profiles/my-poc
-[10:02:11] 1/8 project my-poc and permissions
+$ msrkit deploy my-poc
+[00:00:00] 1/8 project my-poc and permissions (as kube:admin)
 ...
-[10:09:47] 8/8 done
+[00:07:36] 8/8 done
   MSR admin UI and APIs : https://msr-my-poc.apps.xxxx.techzone.ibm.com/   (user Administrator)
   Grafana               : https://grafana-my-poc.apps.xxxx.techzone.ibm.com/   (user admin)
   Kafka UI              : https://kafka-ui-my-poc.apps.xxxx.techzone.ibm.com/   (user admin)
@@ -47,8 +47,10 @@ flowchart LR
 | OTel Collector, Prometheus, Tempo | otel contrib 0.111, prometheus 3.1, tempo 2.6 | internal | none | `observability` |
 | Grafana | grafana:11.4.0 | `grafana:3000` | `grafana` (login) | `observability` |
 
-Everything is plain YAML in [`manifests/`](manifests) and one Bash script, [`msrkit`](msrkit).
-There is no operator and no Helm chart.
+`msrkit` is a **single self-contained executable** of under 1 MB, for Linux, macOS and Windows. The
+manifests, monitoring configuration, example profile and web console are built into it. It has no
+runtime dependency of its own: no Python, Bash, Node.js, Helm or operator. The plain YAML it applies
+is in [`manifests/`](manifests).
 
 ## Prerequisites
 
@@ -58,18 +60,34 @@ There is no operator and no Helm chart.
 - **podman** (recommended) or docker, to build the MSR image.
 - An **MSR base image** you are entitled to, in your local engine or pullable by it. The kit never
   ships IBM images.
-- Bash 4+, curl, base64. Linux, macOS or WSL all work.
+
+## Install
+
+Download the binary for your platform from the
+[latest release](https://github.com/cpoder/msr-openshift-kit/releases/latest):
+
+```bash
+# Linux x86_64 (also: msrkit-linux-arm64, msrkit-macos-arm64, msrkit-macos-x86_64)
+curl -fsSLo msrkit https://github.com/cpoder/msr-openshift-kit/releases/latest/download/msrkit-linux-x86_64
+chmod +x msrkit && sudo mv msrkit /usr/local/bin/
+msrkit version
+```
+
+On Windows, download `msrkit-windows-x86_64.exe`, rename it `msrkit.exe` and put it on your
+`PATH`. `SHA256SUMS` in each release lets you verify the download.
+
+To build from source with Rust 1.75 or later, run
+`cargo install --git https://github.com/cpoder/msr-openshift-kit`.
 
 ## Quick start
 
 ```bash
-git clone https://github.com/cpoder/msr-openshift-kit.git && cd msr-openshift-kit
-cp -r examples/minimal profiles/my-poc        # profiles/ is git-ignored
-# edit profiles/my-poc/profile.env: NAMESPACE and MSR_BASE_IMAGE at least
-# drop your packages in profiles/my-poc/packages/
+msrkit init my-poc                 # commented profile to start from
+# edit my-poc/profile.env: NAMESPACE and MSR_BASE_IMAGE at least
+# drop your packages in my-poc/packages/
 oc login --token=sha256~... --server=https://api.xxxx:6443
-./msrkit deploy profiles/my-poc
-./msrkit credentials --show
+msrkit deploy my-poc
+msrkit credentials --show
 ```
 
 The first deploy takes 5 to 10 minutes, mostly pushing the MSR image and pulling the public
@@ -78,8 +96,8 @@ packages or configuration.
 
 ## Web console
 
-Prefer a browser? `./msrkit ui` opens a local console at `http://127.0.0.1:8765`. It runs the same
-commands as the CLI, with your own `oc` session.
+Prefer a browser? `msrkit ui` opens a local console at `http://127.0.0.1:8765`. It is served by
+the same executable, with your own `oc` session.
 
 ![msrkit console: stack topology with live component states, public links, credentials and endpoints](docs/img/console.png)
 
@@ -97,11 +115,14 @@ From the console you can:
 - **operate** the stack: read the logs and restart each component, or delete the namespace
   (type its name to confirm).
 
-The console needs only Python 3.8+, with no package to install and no CDN, so it also works
-offline. It listens on 127.0.0.1 only, and every call must carry the random session token that
-appears in the URL printed at start-up. Run `./msrkit ui --port 9000 --no-browser` to choose
-another port and skip opening the browser. Profiles are created in `profiles/` (or
-`$MSRKIT_PROFILES`), and profile folders stored elsewhere can be added from the console.
+The console is built into the binary and loads nothing from the internet, so it also works offline.
+It listens on 127.0.0.1 only, and every call must carry the random session token that appears in the
+URL printed at start-up. Run `msrkit ui --port 9000 --no-browser` to choose another port and skip
+opening the browser.
+
+New profiles are created in `$MSRKIT_PROFILES`, otherwise in `./profiles` if that folder exists,
+otherwise in `~/msrkit-profiles`. Profile folders stored elsewhere can be added from the
+console.
 
 ## A profile = one PoC
 
@@ -132,17 +153,17 @@ point the PoC at the client's test systems, change a variable. You don't need to
 ## Day-2 commands
 
 ```bash
-./msrkit status                          # pods, volumes, URLs, MSR /health
-./msrkit urls
-./msrkit credentials [--show]            # MSR_ADMIN_PASSWORD, TOOLS_ADMIN_PASSWORD, DB_PASSWORD, profile secrets
-./msrkit env                             # list MSR environment variables
-./msrkit env BACKEND_URL=https://test.client.example/api   # change, then restart MSR
-./msrkit env --unset BACKEND_URL
-./msrkit secret BACKEND_PASSWORD='s3cr3t'                  # change a secret, then restart MSR
-./msrkit logs [msr|kafka|postgres|grafana|...]
-./msrkit restart [component]
-./msrkit destroy                         # deletes the namespace and all data (asks for confirmation)
-./msrkit ui                              # the same, in a browser
+msrkit status                          # pods, volumes, URLs, MSR /health
+msrkit urls
+msrkit credentials [--show]            # MSR_ADMIN_PASSWORD, TOOLS_ADMIN_PASSWORD, DB_PASSWORD, profile secrets
+msrkit env                             # list MSR environment variables
+msrkit env BACKEND_URL=https://test.client.example/api   # change, then restart MSR
+msrkit env --unset BACKEND_URL
+msrkit secret BACKEND_PASSWORD=-                         # change a secret (value read from stdin), then restart MSR
+msrkit logs [msr|kafka|postgres|grafana|...] [-f]
+msrkit restart [component]
+msrkit destroy                         # deletes the namespace and all data (asks for confirmation)
+msrkit ui                              # the same, in a browser
 ```
 
 All commands take `-n <namespace>`. The default is `$MSRKIT_NAMESPACE`, then `msr-poc`. Changes
@@ -158,7 +179,7 @@ TechZone, with an htpasswd user created by the cluster admin:
 oc adm policy add-role-to-user edit client-user -n my-poc
 ```
 
-The client then runs `oc login` and `./msrkit env ... -n my-poc` with their own credentials and
+The client then runs `oc login` and `msrkit env ... -n my-poc` with their own credentials and
 sees only that namespace.
 
 ## Security notes
@@ -181,21 +202,30 @@ sees only that namespace.
 | Image push fails with docker | The registry route uses the cluster certificate. Use podman, or add the route host to docker's `insecure-registries`. |
 | Pods stuck in `Pending` | `oc get pvc -n <ns>`: there is no default storage class. Set `STORAGE_CLASS` in `profile.env`. |
 | `ImagePullBackOff` on public images | Docker Hub rate limit (100 pulls per 6 h per IP). Retry later, or mirror the images and change `manifests/`. |
-| MSR not ready after 10 minutes | `./msrkit logs msr`. Look for package load errors or a bad `application.properties` key. |
-| Package changes not visible | Packages are in the image, so run `./msrkit deploy` again (a new image tag is built each time). |
+| MSR not ready after 10 minutes | `msrkit logs msr`. Look for package load errors or a bad `application.properties` key. |
+| Package changes not visible | Packages are in the image, so run `msrkit deploy` again (a new image tag is built each time). |
+| macOS refuses to open the binary | It is not notarized: run `xattr -d com.apple.quarantine msrkit` once. |
 
 ## Repository layout
 
 ```
-msrkit                       CLI (deploy and day-2 operations; `msrkit ui` starts the console)
-ui/                          web console: server.py (Python stdlib) + index.html (no build step)
+src/                         Rust sources: CLI, deploy, day-2 operations, web console server
+ui/index.html                web console page (embedded in the binary, no build step)
 manifests/                   msr, kafka, postgres, observability (plain YAML, __PLACEHOLDERS__)
 images/Dockerfile            base image + packages + data seed
 config/msr/base.properties   kit defaults merged before the profile's properties
 config/observability/        otel collector, prometheus, tempo, grafana (generic MSR dashboard)
-examples/minimal/            commented profile to copy
+examples/minimal/            commented profile (what `msrkit init` writes)
 docs/                        TechZone procedure, profile reference
+.github/workflows/           CI (clippy, build) and release binaries for 5 platforms on each v* tag
 ```
+
+Everything under `manifests/`, `config/`, `images/`, `examples/` and `ui/` is embedded at build
+time. To customize a manifest, edit it and run `cargo build --release`.
+
+Dependencies are kept to a minimum: `serde_json`, `zip` (for package uploads in the console) and
+`getrandom` (for passwords and the session token), all pure Rust. The HTTP server is the standard
+library's `TcpListener`.
 
 ## License
 

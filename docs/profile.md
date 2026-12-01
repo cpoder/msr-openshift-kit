@@ -1,11 +1,12 @@
 # Profile reference
 
 A profile is a folder that describes one deployment. `msrkit deploy <folder>` reads it. Only
-`profile.env` is required. Start from [`examples/minimal`](../examples/minimal).
+`profile.env` is required. Create one with `msrkit init <dir>`, which writes [`examples/minimal`](../examples/minimal).
 
 ## profile.env
 
-A Bash file that `msrkit` sources.
+`KEY=VALUE` lines, in the same format as `msr.env` below. It is read as data and never executed, so
+it has no shell expansion and no inline comments.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -64,7 +65,7 @@ overrides them. Keys set with `msrkit env` that are not in `msr.env` survive lat
 Same format as `msr.env`. Never commit this file; it is in `.gitignore`. Its keys are added to
 the `msr-secrets` secret the first time a deploy sees them, and MSR (and Grafana) get them as
 environment variables. A deploy never overwrites an existing key: change one with
-`msrkit secret KEY=VALUE`.
+`msrkit secret KEY=VALUE`, or with `KEY=-` to type the value on stdin.
 
 A value of `@NAME` copies a generated password:
 
@@ -108,6 +109,6 @@ read secrets as `$NAME`, for example a PostgreSQL data source with
 
 ## hooks/post-deploy.sh
 
-An executable that runs at the end of each deploy with `NAMESPACE`, `KIT_DIR` and `PROFILE_DIR`
-set, and `oc` logged in. Use it for readiness checks that depend on your packages, smoke tests,
+An executable that runs at the end of each deploy with `NAMESPACE` and `PROFILE_DIR` set, and `oc`
+logged in. On Windows it is run with `bash` (Git Bash or WSL). Use it for readiness checks that depend on your packages, smoke tests,
 or seeding configuration tables. It must be idempotent.

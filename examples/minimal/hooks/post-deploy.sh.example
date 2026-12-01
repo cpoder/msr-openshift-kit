@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rename to post-deploy.sh (and chmod +x) to run it at the end of every 'msrkit deploy'.
-# Available: NAMESPACE, KIT_DIR, PROFILE_DIR; 'oc' is logged in. Make it idempotent.
+# Available: NAMESPACE, PROFILE_DIR; 'oc' is logged in. Make it idempotent.
 set -euo pipefail
 host=$(oc -n "$NAMESPACE" get route msr -o jsonpath='{.spec.host}')
 pw=$(oc -n "$NAMESPACE" get secret msr-secrets -o jsonpath='{.data.MSR_ADMIN_PASSWORD}' | base64 -d)

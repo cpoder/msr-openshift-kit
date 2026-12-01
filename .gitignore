@@ -5,3 +5,4 @@ secrets.env
 profiles/
 __pycache__/
 *.pyc
+/target

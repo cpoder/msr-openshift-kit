@@ -42,8 +42,8 @@ the cluster-admin credentials listed there. Then:
 ## 4. Deploy
 
 ```bash
-./msrkit deploy profiles/my-poc
-./msrkit credentials --show
+msrkit deploy profiles/my-poc
+msrkit credentials --show
 ```
 
 `msrkit` builds the MSR image locally and pushes it to the cluster's internal registry, which it
@@ -79,7 +79,7 @@ README, "Giving the client access to change endpoints"), or change them on reque
 ## 6. End of the PoC
 
 ```bash
-./msrkit destroy -n <namespace>     # or let the reservation expire
+msrkit destroy -n <namespace>     # or let the reservation expire
 ```
 
 Then delete the reservation in TechZone if it is still running, so the capacity goes back to the
