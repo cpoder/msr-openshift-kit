@@ -90,9 +90,12 @@ msrkit deploy my-poc
 msrkit credentials --show
 ```
 
-The first deploy takes 5 to 10 minutes, mostly pushing the MSR image and pulling the public
-images. Later deploys are faster. `msrkit deploy` is idempotent: run it again after you change
-packages or configuration.
+The first deploy pushes the whole MSR image (about 1 GB), so it takes from a few minutes to about
+20 minutes, depending on your upload bandwidth. `msrkit deploy` is idempotent: run it again after
+you change packages or configuration. The application image is tagged with a hash of its content
+(base image, packages, data), so a redeploy only pushes the layers that changed (a few MB of
+packages), and skips the build entirely when nothing changed. On a TechZone cluster, a redeploy
+without package changes takes about a minute.
 
 ## Web console
 
@@ -201,6 +204,7 @@ sees only that namespace.
 | `cannot grant the 'anyuid' SCC` | You are not cluster-admin. Log in as `kubeadmin` or another admin. |
 | Image push fails with docker | The registry route uses the cluster certificate. Use podman, or add the route host to docker's `insecure-registries`. |
 | Pods stuck in `Pending` | `oc get pvc -n <ns>`: there is no default storage class. Set `STORAGE_CLASS` in `profile.env`. |
+| `Insufficient cpu` or `Insufficient memory` | Small clusters with ODF storage have little headroom. The kit's requests are deliberately low (MSR 100m CPU, 1 GiB), with no CPU limit. Drop a component from `COMPONENTS` (observability uses about 0.7 GiB), or ask for bigger workers. |
 | `ImagePullBackOff` on public images | Docker Hub rate limit (100 pulls per 6 h per IP). Retry later, or mirror the images and change `manifests/`. |
 | MSR not ready after 10 minutes | `msrkit logs msr`. Look for package load errors or a bad `application.properties` key. |
 | Package changes not visible | Packages are in the image, so run `msrkit deploy` again (a new image tag is built each time). |

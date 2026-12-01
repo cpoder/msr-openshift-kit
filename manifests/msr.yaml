@@ -45,7 +45,7 @@ spec:
           initialDelaySeconds: 45
           periodSeconds: 15
           failureThreshold: 40
-        resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {memory: __MSR_MEMORY_LIMIT__}}
+        resources: {requests: {cpu: 100m, memory: 1Gi}, limits: {memory: __MSR_MEMORY_LIMIT__}}
         volumeMounts:
         - {name: data, mountPath: /data}
         - {name: props, mountPath: /opt/webmethods/IntegrationServer/config-props}

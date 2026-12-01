@@ -1,6 +1,6 @@
 [package]
 name = "msrkit"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Deploy and operate IBM webMethods Microservices Runtime stacks on OpenShift (CLI + local web console)"
 license = "Apache-2.0"

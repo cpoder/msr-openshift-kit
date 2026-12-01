@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "msrkit"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "getrandom",
  "serde_json",

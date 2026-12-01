@@ -178,6 +178,39 @@ pub fn render(manifest: &str, image: &str, p: &Profile) -> String {
 
 // ------------------------------------------------------------------ image
 
+/// Content key of the application image: base image ID + UID + recipe + every file of
+/// packages/ and data/. Same key = same image, so the build and the push can be skipped.
+fn content_key(p: &Profile, tool: &str, pkgs: &[String]) -> String {
+    use std::hash::{Hash, Hasher};
+    fn walk(dir: &Path, rel: &str, h: &mut std::collections::hash_map::DefaultHasher) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).collect()).unwrap_or_default();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = format!("{rel}/{}", e.file_name().to_string_lossy());
+            let path = e.path();
+            if path.is_dir() {
+                walk(&path, &name, h);
+            } else if let Ok(data) = std::fs::read(&path) {
+                name.hash(h);
+                data.hash(h);
+            }
+        }
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let id = run(tool, &["image", "inspect", "--format", "{{.Id}}", &p.base_image], None)
+        .ok()
+        .filter(|o| o.ok())
+        .map(|o| o.stdout.trim().to_string())
+        .or_else(|| run("docker", &["image", "inspect", "--format", "{{.Id}}", &p.base_image], None).ok().filter(|o| o.ok()).map(|o| o.stdout.trim().to_string()))
+        .unwrap_or_else(|| p.base_image.clone());
+    (id, &p.run_as, A::DOCKERFILE).hash(&mut h);
+    for d in pkgs {
+        walk(&p.dir.join("packages").join(d), d, &mut h);
+    }
+    walk(&p.dir.join("data"), "data", &mut h);
+    format!("c{:016x}", h.finish())
+}
+
 fn pick_tool(p: &Profile) -> Res<String> {
     if !p.container_tool.is_empty() {
         return Ok(p.container_tool.clone());
@@ -208,7 +241,13 @@ fn build_and_push(p: &Profile) -> Res<String> {
     }
     info(&format!("packages: {}", if pkgs.is_empty() { "(none)".into() } else { pkgs.join(" ") }));
 
-    let tag = format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
+    let tag = content_key(p, &tool, &pkgs);
+    if p.image_registry.is_empty()
+        && oc(Some(&p.namespace), &["get", "istag", &format!("msr-app:{tag}"), "-o", "name"])?.ok()
+    {
+        info(&format!("unchanged since the last deploy: reusing image msr-app:{tag}"));
+        return Ok(format!("image-registry.openshift-image-registry.svc:5000/{}/msr-app:{tag}", p.namespace));
+    }
     let mut tls: Vec<&str> = vec![];
     let (push_ref, pull_ref);
     if !p.image_registry.is_empty() {

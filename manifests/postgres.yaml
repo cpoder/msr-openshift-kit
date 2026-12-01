@@ -39,7 +39,7 @@ spec:
         readinessProbe:
           exec: {command: ["/bin/sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]}
           periodSeconds: 5
-        resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+        resources: {requests: {cpu: 15m, memory: 256Mi}, limits: {memory: 1Gi}}
         volumeMounts:
         - {name: data, mountPath: /var/lib/postgresql/data}
         - {name: init, mountPath: /docker-entrypoint-initdb.d}
